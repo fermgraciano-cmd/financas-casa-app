@@ -288,7 +288,7 @@ function goLocal(){
   const j=ls.get(LK,null);if(j){for(const c of COLS)S[c]=j[c]||{};S.cfg=j.cfg||null}
   ver++;setSync();sched();remind();
 }
-let sb=null,sbUser=null,rt=null;
+let sb=null,sbUser=null,rt=null,firstPw=false,started=false;
 function applyDoc(r){if(!r)return;if(r.col==='cfg'){S.cfg=cl(r.data);return}if(!S[r.col])return;S[r.col][r.id]=Object.assign(cl(r.data||{}),{id:r.id})}
 async function goDb(){
   mode='db';for(const c of COLS)S[c]={};S.cfg=null;ver++;setSync();
@@ -300,16 +300,16 @@ async function goDb(){
 const CFG=window.FCASA_CONFIG||{};
 async function init(){
   if(!(CFG.url&&CFG.anonKey&&window.supabase)){goLocal();toast('Supabase não configurado: usando só este aparelho');return}
+  firstPw=/type=(invite|recovery)/.test(location.hash);
   sb=window.supabase.createClient(CFG.url,CFG.anonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-  let started=false;
   sb.auth.onAuthStateChange((ev,session)=>{
     if(ev==='PASSWORD_RECOVERY'){authUI('reset');return}
-    if(session&&session.user){sbUser=session.user;if(!started&&authMode!=='reset'){started=true;authUI(null);goDb()}}
+    if(session&&session.user){sbUser=session.user;if(firstPw&&authMode!=='reset'&&!started){authUI('reset');return}if(!started&&authMode!=='reset'){started=true;authUI(null);goDb()}}
     else if(ev==='SIGNED_OUT'){sbUser=null;started=false;authUI('login')}});
-  const{data}=await sb.auth.getSession();if(!data.session&&authMode!=='reset')authUI('login');
+  const{data}=await sb.auth.getSession();if(!data.session&&authMode!=='reset'){authUI('login');const em=/error_description=([^&]+)/.exec(location.hash);if(em)authMsg('Link inválido ou expirado. Use "Esqueci minha senha" para receber outro.')}
 }
 let authMode=null;
-function authUI(m){authMode=m;const A=$('#auth');A.classList.toggle('on',!!m);if(!m)return;
+function authUI(m){authMode=m;const A=$('#auth');A.classList.toggle('on',!!m);if(!m)return;$('#auE').required=(m!=='reset');
   const show=(id,v)=>{$(id).style.display=v?'':'none'};$('#auM').textContent='';$('#auM').className='msg';
   if(m==='login'){$('#auT').textContent='Entre com seu e-mail e senha.';show('#auEf',1);show('#auPf',1);show('#auP2f',0);$('#auPl').textContent='Senha';$('#auP').autocomplete='current-password';$('#auB').textContent='Entrar';show('#auForgot',1);show('#auBack',0)}
   if(m==='forgot'){$('#auT').textContent='Digite seu e-mail. Enviaremos um link para criar uma nova senha.';show('#auEf',1);show('#auPf',0);show('#auP2f',0);$('#auB').textContent='Enviar link';show('#auForgot',0);show('#auBack',1)}
@@ -320,7 +320,7 @@ setTimeout(()=>{const F=$('#auF');if(!F)return;
   F.onsubmit=async e=>{e.preventDefault();const em=$('#auE').value.trim(),pw=$('#auP').value;$('#auB').disabled=true;
     try{if(authMode==='login'){const{error}=await sb.auth.signInWithPassword({email:em,password:pw});if(error)authMsg(error.message==='Invalid login credentials'?'E-mail ou senha incorretos.':error.message)}
       else if(authMode==='forgot'){const{error}=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});if(error)authMsg(error.message);else authMsg('Se o e-mail estiver cadastrado, o link chega em instantes. Confira também o spam.',true)}
-      else if(authMode==='reset'){if(pw.length<8){authMsg('A senha precisa ter pelo menos 8 caracteres.');return}if(pw!==$('#auP2').value){authMsg('As senhas não são iguais.');return}const{error}=await sb.auth.updateUser({password:pw});if(error)authMsg(error.message);else{authMsg('Senha alterada!',true);history.replaceState(null,'',location.pathname+'#inicio');setTimeout(()=>{authUI(null);if(!loadedSet.size)goDb()},800)}}}
+      else if(authMode==='reset'){if(pw.length<8){authMsg('A senha precisa ter pelo menos 8 caracteres.');return}if(pw!==$('#auP2').value){authMsg('As senhas não são iguais.');return}const{error}=await sb.auth.updateUser({password:pw});if(error)authMsg(error.message);else{authMsg('Senha alterada!',true);history.replaceState(null,'',location.pathname+'#inicio');firstPw=false;setTimeout(()=>{authUI(null);if(!started){started=true;goDb()}},800)}}}
     finally{$('#auB').disabled=false}};
   $('#auForgot').onclick=()=>authUI('forgot');$('#auBack').onclick=()=>authUI('login');},0);
 function setSync(){
@@ -437,7 +437,7 @@ function sheet(title,html,mount){const B=$('#shB');B._act=null;B.oninput=B.oncha
 function closeSheet(){$('#sheet').classList.remove('open');$('#scrim').classList.remove('open');shMount=null}
 function ask(msg,yes,label){$('#dlgB').innerHTML=`<p style="margin-top:0">${esc(msg)}</p><div class="btns" style="justify-content:flex-end"><button class="btn gh" id="dN">Cancelar</button><button class="btn pk" id="dY">${esc(label||'Excluir')}</button></div>`;$('#dlg').classList.add('open');$('#dN').onclick=()=>$('#dlg').classList.remove('open');$('#dY').onclick=()=>{$('#dlg').classList.remove('open');yes()}}
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);toast('Copiado!')}catch(e){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast('Copiado!')}catch(_){toast('Não consegui copiar: selecione o texto e copie à mão')}ta.remove()}}
-function nameOf(em){const p=cfg().people;const m=cfg().whoMap||{};em=String(em||'').toLowerCase();return m[em]&&p.includes(m[em])?m[em]:p[0]}
+function nameOf(em){const p=cfg().people;const m=cfg().whoMap||{};em=String(em||'').toLowerCase();if(m[em]&&p.includes(m[em]))return m[em];const g=p.find(n=>{const k=String(n).toLowerCase().normalize('NFD').replace(/[^a-z]/g,'');return k&&em.replace(/[^a-z]/g,'').startsWith(k)});return g||p[0]}
 function me(){const p=cfg().people;const w=ls.get('fcasa.who',null);if(w&&p.includes(w))return w;return sbUser?nameOf(sbUser.email):p[0]}
 function whoSeg(cur){return`<div class="seg" data-seg="who">${cfg().people.map(p=>`<button type="button" class="${p===cur?'on':''}" data-v="${esc(p)}">${esc(p)}</button>`).join('')}</div>`}
 function meter(v,b){const p=b>0?v/b*100:0;return`<div class="meter"><i style="width:${Math.min(100,p).toFixed(1)}%;background:${TC[lvl(p)]}"></i></div>`}
@@ -1369,7 +1369,7 @@ document.addEventListener('change',async e=>{const el=e.target;
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#dlg').classList.contains('open'))$('#dlg').classList.remove('open');else closeSheet()}});
 const _close=closeSheet;
 window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(h&&h!==route&&V[h])go(h)});
-route='inicio';history.replaceState(null,'','#inicio');
+route='inicio';const AUTHHASH=/access_token=|type=(invite|recovery|signup|magiclink)|error_description=/.test(location.hash);if(!AUTHHASH)history.replaceState(null,'','#inicio');
 render();init();setTimeout(()=>Promise.all([fetchIpca(),fetchCdi()]).then(r=>{if(r.some(Boolean))render()}),1500);
 }
 </script>
