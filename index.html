@@ -1298,7 +1298,7 @@ function budSheet(id){const b=cfg().bud||{};const nm=catById(id)?catName(id):sub
 /* ---------- ações ---------- */
 const A={
   mprev(){month=addM(month,-1);render()},mnext(){month=addM(month,1);render()},close:closeSheet,
-  add(){sheet('Novo lançamento',`<div class="grid2">${[['nGasto','Gasto','compra, conta, pix…'],['nEntrada','Entrada','salário, extra, reembolso'],['nota','Nota fiscal','colar JSON do ChatGPT ou Claude'],['nFuel','Abastecimento','à mão ou pelo print do posto'],['nFixa','Conta fixa','aluguel, luz, condomínio'],['nInv','Investimento','aporte ou rendimento'],['nImp','Importar','fatura, nota, extrato'],['nXfer','Transferência','entre contas']].map(([a,t,s])=>`<button class="tile" data-act="${a}" style="background:var(--s2)"><b>${t}</b><span>${s}</span></button>`).join('')}</div>`)},
+  add(){sheet('Novo lançamento',`<div class="grid2">${[['nGasto','Gasto','compra, conta, pix…'],['nEntrada','Entrada','salário, extra, reembolso'],['nota','Nota fiscal','colar JSON do ChatGPT ou Claude'],['nFuel','Abastecimento','print do posto ou à mão'],['nFixa','Conta fixa','aluguel, luz, condomínio'],['nInv','Investimento','aporte ou rendimento'],['nImp','Importar','fatura, nota, extrato'],['nXfer','Transferência','entre contas']].map(([a,t,s])=>`<button class="tile" data-act="${a}" style="background:var(--s2)"><b>${t}</b><span>${s}</span></button>`).join('')}</div>`)},
   essEdit(){essSheet()},
   accEdit(d){editAcc(d.id&&S.acc[d.id])},xfer(){xferSheet()},payBill(d){payBill(d.id,d.cm)},calDay(d){calSel=d.d;render()},calFix(){go('fixas')},
   planSug(){const cf=cl(cfg());cf.bud=cf.bud||{};for(const c of outCats()){let v=0;for(let i=1;i<=3;i++)v+=spend(addM(month,-i))[c.id]||0;v=Math.ceil(v/3/10)*10;if(v>0)cf.bud[c.id]=v}Store.cfg(cf);toast('Limites sugeridos pela média. Ajuste à vontade.')},
@@ -1450,13 +1450,9 @@ Regras:
 2. "total" é o valor efetivamente pago (já com desconto). "subtotal" é antes do desconto.
 3. Se um campo não aparecer, use null. Não invente.
 4. "cartao_final" são os 4 últimos dígitos do cartão, se aparecerem.
-5. Não crie artefato nem arquivo: responda direto no chat, num único bloco de código json.`}
-function blobB64(b){return new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(b)})}
-async function readFuelPrint(file){if(!sb||!sbUser)throw new Error('Entre no app para usar a leitura automática.');
-  const blob=await shrinkImg(file);const data=await blobB64(blob);
-  const{data:res,error}=await sb.functions.invoke('ler-print',{body:{tipo:'abastecimento',media_type:blob.type||'image/jpeg',data}});
-  if(error){let m=error.message;try{const j=await error.context.json();m=j.error||m}catch(e){}throw new Error(m)}
-  if(!res||!res.ok)throw new Error((res&&res.error)||'Não consegui ler o print.');return res.dados}
+5. "litros" × "preco_litro" deve dar o "subtotal" (ou o "total", se não houver desconto). Se não bater, releia o print antes de responder.
+6. Se o print não for de abastecimento, responda {"erro": "não é abastecimento"}.
+7. Não crie artefato nem arquivo: responda direto no chat, num único bloco de código json.`}
 function fuelFromJson(o,f){const n=v=>v==null||v===''?0:num(String(v));if(/^\d{4}-\d{2}-\d{2}$/.test(o.data||''))f.date=o.data;if(o.posto)f.station=String(o.posto).trim();
   const fu=norm(o.combustivel||'');f.fuel=/etanol|alcool/.test(fu)?'Etanol':/aditiv|premium|v.power|podium/.test(fu)?'Gasolina aditivada':/gasolina/.test(fu)?'Gasolina comum':/diesel/.test(fu)?'Diesel':/gnv/.test(fu)?'GNV':f.fuel;
   if(n(o.litros))f.liters=n(o.litros);if(n(o.preco_litro))f.price=n(o.preco_litro);if(n(o.total))f.total=n(o.total);else if(n(o.subtotal))f.total=r2(n(o.subtotal)-n(o.desconto));
@@ -1466,7 +1462,7 @@ function fuelFromJson(o,f){const n=v=>v==null||v===''?0:num(String(v));if(/^\d{4
 function fuelSheet(f0){const isNew=!f0;const f=f0?cl(f0):{id:uid(),car:fuelCar||cars()[0].id,date:today(),km:'',liters:0,price:0,total:0,station:'',fuel:'Gasolina comum',full:true,method:Object.keys(S.cards).length?'credito':'pix',card:firstCard(),who:me()};
   const hold={rcpt:[]};
   const prevKm=()=>{const L=fuelList(f.car).filter(x=>x.id!==f.id&&x.date<=f.date);return L.length?L[L.length-1].km:0};
-  const body=()=>`${isNew?`<div class="card" style="margin-top:0"><h3 style="margin-top:0">Print do app do posto</h3><div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn pri" style="display:inline-flex;align-items:center">📷 Ler print<input type="file" id="fuP" accept="image/*" hidden></label><button type="button" class="btn sm gh" data-act="fuJ">Colar JSON do ChatGPT</button></div><div class="xs mu" id="fuS" style="margin-top:6px">Opcional: o app lê litros, valor, preço, posto, data e cartão do print. Sem print, é só preencher os campos abaixo à mão.</div><div id="fuJbox" hidden style="margin-top:8px"><textarea id="fuJt" placeholder='{ "formato": "abastecimento-casa-v1", ... }'></textarea><div class="btns" style="margin-top:6px"><button type="button" class="btn sm pri" data-act="fuJread">Ler JSON</button><button type="button" class="btn sm gh" data-act="fuJprompt">Copiar prompt</button></div></div></div>`:''}
+  const body=()=>`${isNew?`<div class="card" style="margin-top:0"><h3 style="margin-top:0">Print do posto</h3><div class="xs mu" id="fuS">Como nas notas e faturas: copie o prompt, mande com o print ao ChatGPT ou ao Claude e cole a resposta aqui. Ou preencha os campos abaixo à mão.</div><textarea id="fuJt" style="margin-top:8px" placeholder='{ "formato": "abastecimento-casa-v1", ... }'></textarea><div class="btns" style="margin-top:6px;flex-wrap:wrap"><button type="button" class="btn sm pri" data-act="fuJread">Ler</button><button type="button" class="btn sm gh" data-act="fuJprompt">Prompt ChatGPT</button><button type="button" class="btn sm gh" data-act="fuJprompt">Prompt Claude</button><label class="btn sm gh" style="display:inline-flex;align-items:center">📎 Guardar print<input type="file" id="fuP" accept="image/*" hidden></label></div></div>`:''}
   <label class="f"><span>Carro</span><div class="seg" data-seg="car">${cars().map(c=>`<button type="button" class="${c.id===f.car?'on':''}" data-v="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div></label>
   <div class="g2"><label class="f"><span>Km atual (hodômetro)</span><input id="fuK" inputmode="numeric" value="${f.km||''}" placeholder="${prevKm()?'último: '+prevKm():'ex.: 45210'}"></label><label class="f"><span>Completou o tanque?</span><div class="seg" data-seg="full"><button type="button" class="${f.full?'on':''}" data-v="1">Sim, cheio</button><button type="button" class="${f.full?'':'on'}" data-v="0">Parcial</button></div></label></div>
   <div class="g2"><label class="f"><span>Data</span><input type="date" id="fuD" value="${esc(f.date)}"></label><label class="f"><span>Posto</span><input id="fuN" value="${esc(f.station)}" placeholder="Ex.: Shell Av. Rebouças"></label></div>
@@ -1479,10 +1475,16 @@ function fuelSheet(f0){const isNew=!f0;const f=f0?cl(f0):{id:uid(),car:fuelCar||
   const apply=(o,root)=>{read(root);fuelFromJson(o,f);root.innerHTML=body();$('#fuS')&&($('#fuS').innerHTML='<span class="pos">Print lido ✓</span> Confira os valores e informe o km.');setTimeout(()=>{const k=$('#fuK');if(k)k.focus()},50)};
   sheet(isNew?'Novo abastecimento':'Editar abastecimento',body(),root=>{
     root.oninput=e=>{const id=e.target.id;if(id==='fuL'||id==='fuR'){const l=num($('#fuL').value),p=num($('#fuR').value);if(l&&p&&!f.discount)$('#fuT').value=fin(r2(l*p))}};
-    root.onchange=async e=>{const el=e.target;if(el.id==='fuP'&&el.files[0]){const file=el.files[0];el.value='';const s=$('#fuS');s.textContent='Lendo o print…';uploadRcpt(file,hold,null);
-      try{const o=await readFuelPrint(file);apply(o,root)}catch(err){s.innerHTML=`<span class="neg">${esc(err.message)}</span> Preencha à mão ou use “Colar JSON do ChatGPT”.`}}};
-    root._act={fuJ(){const b=$('#fuJbox');b.hidden=!b.hidden},fuJprompt(){copy(fuelPrompt())},
-      fuJread(){const o=parseNotes($('#fuJt').value).find(x=>!x._err);if(!o){toast('Não encontrei o JSON');return}apply(o,root)},
+    root.onchange=async e=>{const el=e.target;if(el.id==='fuP'&&el.files[0]){const file=el.files[0];el.value='';$('#fuS').textContent='Guardando o print…';uploadRcpt(file,hold,()=>{$('#fuS').innerHTML='<span class="pos">Print guardado ✓</span> Ele fica junto do gasto.'})}};
+    root._act={fuJprompt(){copy(fuelPrompt())},
+      fuJread(){const arr=parseNotes($('#fuJt').value);const o=arr.find(x=>!x._err);const S2=$('#fuS');
+        if(!o){S2.innerHTML=`<span class="neg">${arr.length?'O JSON veio com erro de formatação. Peça para a IA responder de novo só com o JSON.':'Não encontrei nenhum JSON no texto colado.'}</span>`;return}
+        if(o.erro){S2.innerHTML='<span class="neg">A IA disse que o print não é de abastecimento.</span>';return}
+        const n=v=>v==null||v===''?0:num(String(v));const L=n(o.litros),P=n(o.preco_litro),T=n(o.total),Sb=n(o.subtotal),D=n(o.desconto);
+        if(!L&&!T){S2.innerHTML='<span class="neg">O JSON não tem litros nem total. Confira se é o formato abastecimento-casa-v1.</span>';return}
+        const w=[];if(o.formato&&o.formato!=='abastecimento-casa-v1')w.push('formato diferente do esperado');if(!/^\d{4}-\d{2}-\d{2}$/.test(o.data||''))w.push('data não reconhecida');
+        const near=(a,b)=>Math.abs(a-b)<=Math.max(.15,b*.01);if(L&&P){const lp=L*P;if(Sb?!near(lp,Sb):(T&&!near(lp,T)&&!near(lp-D,T)))w.push(`litros × preço dá ${brl(lp)}, confira os números`)}if(Sb&&T&&!near(Sb-D,T))w.push('subtotal menos desconto não bate com o total')
+        apply(o,root);if(w.length)$('#fuS').innerHTML=`<span style="color:#ffd36b">Lido, mas confira: ${esc(w.join('; '))}.</span>`},
       fuTx(){A.tx({id:f.tx})},
       fuDel(){ask('Excluir este abastecimento'+(S.tx[f.tx]&&S.tx[f.tx].src==='fuel'?' e o gasto dele no extrato':'')+'?',()=>{if(S.tx[f.tx]&&S.tx[f.tx].src==='fuel')delTx(f.tx);Store.del('fuel',f.id);closeSheet()})},
       fuSave(){read(root);if(!(f.liters>0)){toast('Informe os litros');return}if(!(f.total>0)){if(f.price>0)f.total=r2(f.liters*f.price);else{toast('Informe o total pago');return}}if(!(f.price>0))f.price=Math.round(f.total/f.liters*1000)/1000;
