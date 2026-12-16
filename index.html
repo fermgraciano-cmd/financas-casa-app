@@ -271,8 +271,8 @@ function defCfg(){
 }
 
 /* ---------- estado e armazenamento (troca fácil por Supabase depois) ---------- */
-const COLS=['tx','cards','fixed','goals','inv','mov','acc'];
-const S={tx:{},cards:{},fixed:{},goals:{},inv:{},mov:{},acc:{},cfg:null};
+const COLS=['tx','cards','fixed','goals','inv','mov','acc','fuel'];
+const S={tx:{},cards:{},fixed:{},goals:{},inv:{},mov:{},acc:{},fuel:{},cfg:null};
 const LK='fcasa.v1';
 let mode='loading',db=null,ver=0,DEF=defCfg(),reminded=false,loadedSet=new Set();
 const cfg=()=>S.cfg||DEF;
@@ -385,7 +385,7 @@ function E(){
   const fm=true;if(memo.v===ver&&memo.fm===fm)return memo.e;
   const out=[];
   for(const t of Object.values(S.tx)){
-    if(t.type==='xfer')continue;
+    if(t.type==='xfer'||t.linkedTo)continue;
     if(t.type==='in'){out.push({t,kind:'in',date:t.date,m:ym(t.date),amount:+t.amount||0,cat:t.cat,sub:t.sub,who:t.who,method:t.method});continue}
     const items=(t.items&&t.items.length)?t.items:[{name:t.desc,amount:t.amount,cat:t.cat,sub:t.sub}];
     const tot=items.reduce((a,i)=>a+(+i.amount||0),0)||1;
@@ -455,7 +455,7 @@ V.inicio=()=>{
   return`<section class="hero"><div class="tap" data-act="kpiGo" data-v="extrato" style="border-radius:var(--r)"><div class="mu">Saldo de ${esc(mL(month).toLowerCase())} ›</div><h1 class="num ${bal<0?'neg':''}">${brl(bal)}</h1></div>
   <div class="kpis"><div class="kpi tap" data-act="kpiGo" data-v="in"><span>Entradas</span><b class="num pos">${brl(i)}</b></div><div class="kpi tap" data-act="kpiGo" data-v="analise"><span>Gastos do mês</span><b class="num">${brl(o)}</b><div class="xs mu" style="margin-top:2px">cartão pela fatura</div></div>
   <div class="kpi tap" data-act="kpiGo" data-v="cartoes"><span>Faturas que vencem</span><b class="num">${brl(dueNow.reduce((a,x)=>a+x.v,0))}</b></div><div class="kpi tap" data-act="kpiGo" data-v="investimentos"><span>Investido no mês</span><b class="num">${brl(invM)}</b></div></div></section>
-  ${pinH()}${resH()}${pendH()}${accsH()}${resumoH()}
+  ${pinH()}${resH()}${pendH()}${linkH()}${accsH()}${resumoH()}
   <h2>Orçamentos<button class="btn sm gh" data-go="analise">Ver tudo</button></h2>
   ${budRows.length?`<div class="list">${budRows.slice(0,6).map(r=>{const p=r.v/r.b*100;return`<button class="li" data-act="cat" data-id="${r.c.id}"><span class="cd" style="background:${r.c.color}"></span><div class="grow"><div class="row"><span class="t grow">${esc(r.c.name)}</span><span class="num sm" style="color:${TC[lvl(p)]}">${p.toFixed(0)}%</span></div><div class="d">${brl(r.v)} de ${brl(r.b)} · ${r.b-r.v>=0?'sobram '+brl(r.b-r.v):'passou '+brl(r.v-r.b)}</div>${meter(r.v,r.b)}</div></button>`}).join('')}</div>`:`<div class="card mu sm">Nenhum limite definido. Em <b>Análise</b>, toque numa categoria para fixar quanto querem gastar por mês.</div>`}
   <h2>Faturas</h2>
@@ -591,7 +591,7 @@ V.extrato=()=>{
   if(!rows.length)return html+`<div class="empty">Nada lançado em ${esc(mL(month).toLowerCase())}${q?' com essa busca':''}.<br><br><button class="btn pri" data-act="add">Novo lançamento</button></div>`;
   let last='';html+=rows.map(r=>{const d=r.date;let h='';if(d!==last){h=(last?'</div>':'')+`<div class="day">${esc(dL(d))}</div><div class="list">`;last=d}
     const cats=[...r.cats];const c1=cats[0];
-    return h+`<button class="li" data-act="tx" data-id="${esc(r.t.id)}"><span class="cd" style="background:${catColor(c1)}"></span><div class="grow"><div class="t">${esc(r.t.desc||catName(c1))}${r.n>1?` <span class="mu sm">${r.k+1}/${r.n}</span>`:''}</div><div class="d">${r.kind==='xf'?(r.t.card?'pagamento de fatura':'transferência'):cats.length>1?cats.length+' categorias':esc(catName(c1)+(r.t.items&&r.t.items.length===1?' › '+subName(r.t.items[0].sub):r.kind==='in'?' › '+subName(r.t.sub):''))} · ${esc([...r.meth].filter(Boolean).join(' + '))} · ${esc(r.t.who||'')}</div>${noteH(r.t)}</div><b class="num ${r.kind==='xf'?'mu':r.kind==='in'||r.amount<0?'pos':''}">${r.kind==='xf'?'':r.kind==='in'||r.amount<0?'+':'−'}${brl(Math.abs(r.amount))}</b></button>`}).join('')+'</div>';
+    return h+`<button class="li" data-act="tx" data-id="${esc(r.t.id)}"><span class="cd" style="background:${catColor(c1)}"></span><div class="grow"><div class="t">${esc(r.t.desc||catName(c1))}${r.n>1?` <span class="mu sm">${r.k+1}/${r.n}</span>`:''}</div><div class="d">${r.kind==='xf'?(r.t.card?'pagamento de fatura':'transferência'):cats.length>1?cats.length+' categorias':esc(catName(c1)+(r.t.items&&r.t.items.length===1?' › '+subName(r.t.items[0].sub):r.kind==='in'?' › '+subName(r.t.sub):''))} · ${esc([...r.meth].filter(Boolean).join(' + '))} · ${esc(r.t.who||'')}</div>${noteH(r.t)}${r.kind==='out'?linkBadge(r.t):''}</div><b class="num ${r.kind==='xf'?'mu':r.kind==='in'||r.amount<0?'pos':''}">${r.kind==='xf'?'':r.kind==='in'||r.amount<0?'+':'−'}${brl(Math.abs(r.amount))}</b></button>`}).join('')+'</div>';
   return html;
 };
 V.analise=()=>{
@@ -614,7 +614,7 @@ V.analise=()=>{
   }
   return html;
 };
-V.mais=()=>`<h2 style="margin-top:18px">Mais</h2><div class="grid2">${[['cartoes','Cartões','faturas, fechamento e vencimento'],['fixas','Contas fixas','aluguel, condomínio, luz…'],['metas','Metas','objetivos, metas e submetas'],['investimentos','Investimentos','aportes, rendimentos e patrimônio'],['importar','Importações','histórico e desfazer'],['contas','Contas','saldos e transferências'],['planejamento','Planejamento','renda, economia e limites'],['calendario','Calendário','vencimentos e lançamentos'],['ajustes','Ajustes','pessoas, categorias, backup']].map(([r,t,s])=>`<button class="tile" data-go="${r}"><b>${t}</b><span>${s}</span></button>`).join('')}</div>`;
+V.mais=()=>`<h2 style="margin-top:18px">Mais</h2><div class="grid2">${[['cartoes','Cartões','faturas, fechamento e vencimento'],['fixas','Contas fixas','aluguel, condomínio, luz…'],['metas','Metas','objetivos, metas e submetas'],['carro','Abastecimentos','consumo dos carros e preço por posto'],['investimentos','Investimentos','aportes, rendimentos e patrimônio'],['importar','Importações','histórico e desfazer'],['contas','Contas','saldos e transferências'],['planejamento','Planejamento','renda, economia e limites'],['calendario','Calendário','vencimentos e lançamentos'],['ajustes','Ajustes','pessoas, categorias, backup']].map(([r,t,s])=>`<button class="tile" data-go="${r}"><b>${t}</b><span>${s}</span></button>`).join('')}</div>`;
 V.cartoes=()=>{const cs=Object.values(S.cards);
   return`<h2 style="margin-top:18px">Cartões<span class="btns"><button class="btn sm gh" data-act="impFat">Importar fatura</button><button class="btn sm pri" data-act="cardEdit">Novo cartão</button></span></h2>
   ${cs.map(c=>{const cm=openBill(c);let used=0;for(const e of E())if(e.card===c.id&&e.bill&&e.bill>=cm)used+=e.amount;
@@ -755,7 +755,7 @@ function editPurchase(tx,opt){opt=opt||{};
   const cardOpts=sel=>Object.values(S.cards).map(c=>`<option value="${c.id}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('')||'<option value="">Cadastre um cartão</option>';
   const itemsH=()=>t.items.map((it,i)=>`<div class="irow" style="${it.low?'border-left:3px solid var(--pk);padding-left:6px':''}"><input data-it="${i}" data-f="name" value="${esc(it.name)}" placeholder="Item ou descrição"><input data-it="${i}" data-f="amount" inputmode="decimal" value="${fin(it.amount)}" placeholder="0,00" class="num" style="text-align:right"><button type="button" class="xb" data-act="itDel" data-i="${i}" aria-label="Remover item">×</button><div class="ircat"><select data-it="${i}" data-f="cat">${it.cat?'':'<option value="">Escolha a categoria</option>'}${catOpts('out',it.cat,it.sub)}</select><label class="essc" title="Essencial"><input type="checkbox" data-it="${i}" data-f="ess" ${(it.ess!=null?it.ess:essSet().has(it.sub))?'checked':''}><span>Essencial</span></label></div></div>`).join('');
   const paysH=()=>t.pays.map((p,i)=>`<div class="prow"><select data-pi="${i}" data-f="method">${Object.entries(METH).map(([k,v])=>`<option value="${k}"${k===p.method?' selected':''}>${v}</option>`).join('')}</select>${p.method==='credito'?`<select data-pi="${i}" data-f="card">${cardOpts(p.card)}</select>`:accs().length>1?`<select data-pi="${i}" data-f="acc" aria-label="Conta">${accOpts(p.acc||acc0())}</select>`:'<span></span>'}<button type="button" class="xb" data-act="pDel" data-i="${i}" aria-label="Remover">×</button>${t.pays.length>1?`<input data-pi="${i}" data-f="amount" inputmode="decimal" value="${fin(p.amount)}" placeholder="valor" class="num">`:''}${p.method==='credito'?`<select data-pi="${i}" data-f="n" ${t.pays.length>1?'':'style="grid-column:1/3"'}>${Array.from({length:24},(_,k)=>`<option value="${k+1}"${(p.n||1)==k+1?' selected':''}>${k?(k+1)+'x de '+brl((t.pays.length>1?+p.amount||0:tot())/(k+1)):'À vista'}</option>`).join('')}</select>`:''}${p.method==='credito'&&p.n>1&&p.parts&&p.parts.length===p.n?`<div class="xs mu" style="grid-column:1/-1">Parcelas: ${partsTxt(p.parts)}</div>`:''}</div>`).join('');
-  const html=`${(opt.warn||[]).map(w=>`<div class="warn">${esc(w)}</div>`).join('')}
+  const html=`${(opt.warn||[]).map(w=>`<div class="warn">${esc(w)}</div>`).join('')}${isNew?'':linkBox(t)}
   <label class="f"><span>Descrição ou estabelecimento</span><input id="eDesc" value="${esc(t.desc)}" placeholder="Ex.: Mercado, Posto, Farmácia"></label>
   <label class="f"><span>Nome na fatura do cartão (opcional)</span><input id="eBill" value="${esc(t.billName||'')}" placeholder="Ex.: HS SHOP ELDORADO"></label>
   <div class="g2"><label class="f"><span>Data da compra</span><input type="date" id="eDate" value="${esc(t.date)}"></label><label class="f"><span>Total</span><input id="eTot" class="num" value="${brl(tot())}" readonly tabindex="-1"></label></div>
@@ -790,14 +790,15 @@ function editPurchase(tx,opt){opt=opt||{};
         for(const p of t.pays){if(p.method!=='credito'){delete p.card;delete p.bill;p.n=1;if(!p.acc&&acc0())p.acc=acc0()}else if(delete p.acc,!p.card){toast('Escolha o cartão (cadastre em Mais › Cartões)');return}}
         for(const p of t.pays){if(p.method==='credito'&&p.n>1){if(!p.parts||p.parts.length!==p.n||Math.abs(p.parts.reduce((a,x)=>a+x,0)-p.amount)>.009)p.parts=splitParts(p.amount,p.n)}else delete p.parts}
         t.amount=tot();const big=t.items.slice().sort((a,b)=>b.amount-a.amount)[0];t.cat=big.cat;t.sub=big.sub;t.ts=t.ts||Date.now();
-        saveTx(t,tx);closeSheet();toast(isNew?'Gasto salvo':'Alterado');if(pendingQueue){const f=pendingQueue;pendingQueue=null;setTimeout(f,300)}},
+        saveTx(t,tx);closeSheet();toast(isNew?'Gasto salvo':'Alterado');const nq=pendingQueue;pendingQueue=null;const cont=()=>{if(nq)setTimeout(nq,300)};if(opt.afterSave)setTimeout(()=>opt.afterSave(t.id,cont),350);else cont()},
+      lkUndo(){unlinkTx(t.id);closeSheet()},lkFind(){closeSheet();setTimeout(()=>offerLink(t.id,{wide:true}),200)},
       rcClr(){t.rcpt=[];$('#rcL').innerHTML=rcptH(t);$('#rcS').textContent='Removida (salve o gasto)'},
       eDel(){ask('Excluir este lançamento (e todas as parcelas)?',()=>{delTx(t.id);closeSheet()})}};
   });
 }
 function txMonths(t){if(!t)return[];const s=new Set([ym(t.date)]);for(const p of t.pays||[])for(let k=1;k<(p.n||1);k++)s.add(addM(ym(t.date),k));return[...s]}
 function saveTx(t,old){const ms=[...new Set([...txMonths(t),...txMonths(old)])];const before={};for(const m of ms)before[m]=spend(m);Store.put('tx',t);checkAlerts(before,ms)}
-function delTx(id){const o=S.tx[id];if(!o)return;Store.del('tx',id);toast('Lançamento excluído','Desfazer',()=>Store.put('tx',o))}
+function delTx(id){const o=S.tx[id];if(!o)return;const c=o.link&&S.tx[o.link];if(c&&c.linkedTo===id){const c2=cl(c);delete c2.linkedTo;Store.put('tx',c2)}Store.del('tx',id);toast('Lançamento excluído','Desfazer',()=>{Store.put('tx',o);if(c)Store.put('tx',c)})}
 function editIncome(tx){
   const t=tx?cl(tx):{id:uid(),type:'in',date:defDate(),desc:'',amount:0,who:me(),method:'transf'};
   if(!t.cat){const c=inCats()[0];t.cat=c.id;t.sub=c.subs[0].id}
@@ -899,7 +900,7 @@ function notaSheet(){
   sheet('Colar nota da IA',`<p class="sm mu" style="margin-top:0">Cole a resposta inteira do ChatGPT ou do Claude. Se tiver mais de uma nota, cole todas: o app abre uma por vez.</p><textarea id="nJson" placeholder='{ "formato": "nota-casa-v1", ... }'></textarea><div class="btns" style="margin-top:10px"><button class="btn pri" data-act="nRead" style="flex:1">Ler nota</button><button class="btn gh" data-act="copyPrompt" data-ai="chatgpt">Prompt ChatGPT</button><button class="btn gh" data-act="copyPrompt" data-ai="claude">Prompt Claude</button></div><div class="f" style="margin-top:12px"><span>Foto ou PDF da nota para guardar no app (opcional)</span><label class="btn sm gh" style="display:inline-flex;align-items:center;width:max-content">📎 Escolher arquivo<input type="file" id="nF" accept="image/*,application/pdf" multiple hidden></label><span class="xs mu" id="rcS" style="margin-left:8px"></span></div><div id="nErr"></div>`,root=>{const hold={rcpt:[]};root.onchange=e=>{if(e.target.id==='nF'){[...e.target.files].forEach(f=>uploadRcpt(f,hold,null))}};
     root._act={nRead(){const arr=parseNotes($('#nJson').value);if(!arr.length){$('#nErr').innerHTML='<div class="warn">Não encontrei nenhum JSON no texto colado.</div>';return}
       const res=arr.map(noteToTx);const bad=res.filter(r=>r.err);if(bad.length===res.length){$('#nErr').innerHTML=`<div class="warn">${esc(bad[0].err)}</div>`;return}
-      const queue=res.filter(r=>r.tx);if(hold.rcpt.length&&queue[0])queue[0].tx.rcpt=hold.rcpt.slice();const next=()=>{const r=queue.shift();if(!r)return;editPurchase(r.tx,{isNew:true,title:`Nota: ${r.tx.desc}${queue.length?` (+${queue.length})`:''}`,warn:r.warn});if(queue.length)pendingQueue=next};next()}};
+      const queue=res.filter(r=>r.tx);if(hold.rcpt.length&&queue[0])queue[0].tx.rcpt=hold.rcpt.slice();const next=()=>{const r=queue.shift();if(!r)return;editPurchase(r.tx,{isNew:true,title:`Nota: ${r.tx.desc}${queue.length?` (+${queue.length})`:''}`,warn:r.warn,afterSave:(id,cont)=>offerLink(id,{},cont)});if(queue.length)pendingQueue=next};next()}};
   });
 }
 let pendingQueue=null;
@@ -974,10 +975,10 @@ function previewImport(rows,src,fname){
   if(!rows||!rows.length){sheet('Importar','<div class="warn">Não encontrei lançamentos. Para CSV, a primeira linha precisa ter colunas como <b>data</b> e <b>valor</b>. Use “Copiar modelo” para ver o formato.</div>');return}
   const bank=rows.bank||'';if(src==='print'&&!bank)src='pdf';let sign=rows.some(r=>r.typ)?'col':(src==='pdf'||src==='print'||bank?'allout':'neg');
   const cardMatch=n=>{const x=Object.values(S.cards).find(c=>norm(c.name)===norm(n));return x?x.id:''};
-  const exists=r=>{const a=Math.abs(r.raw),rd=norm(r.desc).replace(/\(parcela.*\)/,'').trim(),par=/parcela \d/i.test(r.desc);return Object.values(S.tx).some(t=>{if(t.type==='xfer')return false;
+  const exists=r=>{const a=Math.abs(r.raw),rd=norm(r.desc).replace(/\(parcela.*\)/,'').trim(),par=/parcela \d/i.test(r.desc);const hit=Object.values(S.tx).find(t=>{if(t.type==='xfer')return false;
     const nameOk=[t.desc,t.billName].some(n=>{n=norm(n||'').trim();return n&&(n===rd||(n.length>=6&&(rd.startsWith(n.slice(0,14))||n.startsWith(rd.slice(0,14)))))});if(!nameOk)return false;
     if(t.date===r.date&&Math.abs((+t.amount||0)-a)<.01)return true;
-    return par&&(t.pays||[]).some(p=>p.n>1&&(p.parts?p.parts.some(x=>Math.abs(x-a)<.01):Math.abs((+p.amount||0)/p.n-a)<.02))})};
+    return par&&(t.pays||[]).some(p=>p.n>1&&(p.parts?p.parts.some(x=>Math.abs(x-a)<.01):Math.abs((+p.amount||0)/p.n-a)<.02))});r.dupOf=hit?hit.id:null;return !!hit};
   const build=()=>rows.forEach(r=>{r.kind=sign==='col'?(r.typ||'out'):sign==='allout'?(r.raw<0?'in':'out'):(r.raw<0?'out':'in');const m=matchCat(r.cn,r.sn,r.desc+' '+(r.hint||''),r.kind);r.c=m.c;r.s=m.s;r.dup=exists(r);if(r.on==null)r.on=!r.dup&&!r.pay});
   build();
   const body=()=>`<div class="scroll"><table><thead><tr><th></th><th>Data</th><th>Descrição</th><th style="text-align:right">Valor</th><th>Categoria</th></tr></thead><tbody>${rows.map((r,i)=>`<tr style="${r.on?'':'opacity:.5'}"><td><input type="checkbox" data-ri="${i}" ${r.on?'checked':''} style="width:22px;min-height:22px"></td><td class="num">${esc(dL(r.date))}</td><td>${esc(r.desc)}${r.dup?' <span class="xs neg">já existe</span>':''}${r.pay?' <span class="xs mu">pagamento da fatura (ignorado)</span>':''}</td><td class="num ${r.kind==='in'?'pos':''}" style="text-align:right">${r.kind==='in'?'+':'−'}${brl(Math.abs(r.raw))}</td><td><select data-rc="${i}" style="min-width:180px;min-height:36px;font-size:14px">${catOpts(r.kind,r.c,r.s)}</select></td></tr>`).join('')}</tbody></table></div>`;
@@ -997,7 +998,7 @@ function previewImport(rows,src,fname){
         else{let m=METH[r.method]?r.method:Object.keys(METH).find(k=>norm(METH[k])===norm(r.method))||met;let cd=cardMatch(r.card)||card;if(m==='credito'&&!cd)m='pix';
           const pb=m==='credito'?pinOf(cd):undefined;let dt=r.date;if(pb&&/parcela \d/i.test(r.desc)){const c=S.cards[cd],pm=addM(pb,-1),st=pm+'-'+p2(Math.min(closeDay(c,pm),28));if(dt<st)dt=st}
           Store.put('tx',{id:uid(),type:'out',date:dt,desc:r.desc,amount:a,cat:r.c,sub:r.s,who:w,items:[{name:r.desc,amount:a,cat:r.c,sub:r.s}],pays:[{method:m,card:m==='credito'?cd:undefined,bill:pb,amount:a,n:m==='credito'?Math.max(1,r.n||1):1}],src,imp,ts:Date.now()})}}
-      closeSheet();toast(n+' lançamentos importados')}};
+      closeSheet();toast(n+' lançamentos importados');for(const r of rows)if(!r.on&&r.dupOf){const t=S.tx[r.dupOf];if(t&&t.nolink){const t2=cl(t);delete t2.nolink;t2.billSeen=r.date;Store.put('tx',t2)}}setTimeout(()=>linkAfterImport(imp),400)}};
   });
 }
 const CSVMODEL=`data;tipo;descricao;valor;categoria;subcategoria;forma;cartao;parcelas;quem
@@ -1297,7 +1298,7 @@ function budSheet(id){const b=cfg().bud||{};const nm=catById(id)?catName(id):sub
 /* ---------- ações ---------- */
 const A={
   mprev(){month=addM(month,-1);render()},mnext(){month=addM(month,1);render()},close:closeSheet,
-  add(){sheet('Novo lançamento',`<div class="grid2">${[['nGasto','Gasto','compra, conta, pix…'],['nEntrada','Entrada','salário, extra, reembolso'],['nota','Nota fiscal','colar JSON do ChatGPT ou Claude'],['nFixa','Conta fixa','aluguel, luz, condomínio'],['nInv','Investimento','aporte ou rendimento'],['nImp','Importar','fatura, nota, extrato'],['nXfer','Transferência','entre contas']].map(([a,t,s])=>`<button class="tile" data-act="${a}" style="background:var(--s2)"><b>${t}</b><span>${s}</span></button>`).join('')}</div>`)},
+  add(){sheet('Novo lançamento',`<div class="grid2">${[['nGasto','Gasto','compra, conta, pix…'],['nEntrada','Entrada','salário, extra, reembolso'],['nota','Nota fiscal','colar JSON do ChatGPT ou Claude'],['nFuel','Abastecimento','print do posto ou à mão'],['nFixa','Conta fixa','aluguel, luz, condomínio'],['nInv','Investimento','aporte ou rendimento'],['nImp','Importar','fatura, nota, extrato'],['nXfer','Transferência','entre contas']].map(([a,t,s])=>`<button class="tile" data-act="${a}" style="background:var(--s2)"><b>${t}</b><span>${s}</span></button>`).join('')}</div>`)},
   essEdit(){essSheet()},
   accEdit(d){editAcc(d.id&&S.acc[d.id])},xfer(){xferSheet()},payBill(d){payBill(d.id,d.cm)},calDay(d){calSel=d.d;render()},calFix(){go('fixas')},
   planSug(){const cf=cl(cfg());cf.bud=cf.bud||{};for(const c of outCats()){let v=0;for(let i=1;i<=3;i++)v+=spend(addM(month,-i))[c.id]||0;v=Math.ceil(v/3/10)*10;if(v>0)cf.bud[c.id]=v}Store.cfg(cf);toast('Limites sugeridos pela média. Ajuste à vontade.')},
@@ -1352,6 +1353,159 @@ const A={
   restore(){sheet('Restaurar backup',`<div class="warn">Isto junta os dados do backup aos atuais (itens com o mesmo id são substituídos).</div><textarea id="rT"></textarea><button class="btn pri" data-act="rOk" style="margin-top:10px">Restaurar</button>`,root=>{root._act={rOk(){let o;try{o=JSON.parse($('#rT').value)}catch(e){toast('JSON inválido');return}if(o.app!=='financas-casa'){toast('Não parece um backup deste app');return}let n=0;for(const c of COLS)for(const it of Object.values(o[c]||{})){Store.put(c,it);n++}if(o.cfg)Store.cfg(o.cfg);closeSheet();toast(n+' itens restaurados')}}})},
   migrate(){const j=ls.get(LK,null);if(!j)return;ask('Enviar os dados salvos neste aparelho para a nuvem compartilhada?',()=>{let n=0;for(const c of COLS)for(const it of Object.values(j[c]||{})){Store.put(c,it);n++}if(j.cfg&&!S.cfg)Store.cfg(j.cfg);try{localStorage.removeItem(LK)}catch(e){}toast(n+' itens enviados')},'Enviar')}
 };
+/* ---------- vínculo nota x transação do cartão ---------- */
+const IMPSRC=new Set(['print','pdf','csv']);
+const dDays=(a,b)=>Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/864e5);
+function parcOf(desc){const m=String(desc||'').match(/parcela (\d+)\s*\/\s*(\d+)/i);return m?{k:+m[1],n:+m[2]}:null}
+function isCardSide(c){return c&&c.type==='out'&&IMPSRC.has(c.src)&&!c.linkedTo&&!c.link}
+// transações importadas (fatura/extrato) que parecem ser a mesma compra de t
+function linkCands(t,wide){if(!t||t.type!=='out'||t.linkedTo||IMPSRC.has(t.src))return[];
+  const tot=+t.amount||0;if(!tot)return[];const p0=(t.pays||[]).find(p=>p.method==='credito')||(t.pays||[])[0]||{};const n=Math.max(1,p0.n|0);
+  const parc=n>1?(p0.parts&&p0.parts.length===n?+p0.parts[0]:(+p0.amount||tot)/n):null;const ign=new Set(t.linkIgn||[]);
+  const words=new Set(norm((t.desc||'')+' '+(t.billName||'')).trim().split(' ').filter(w=>w.length>=4));
+  const out=[];
+  for(const c of Object.values(S.tx)){if(c.id===t.id||!isCardSide(c)||ign.has(c.id))continue;const a=+c.amount||0;if(a<=0)continue;
+    const dd=dDays(t.date,c.date);if(wide?(dd<-20||dd>40):(dd<-3||dd>7))continue;
+    const pc=parcOf(c.desc);let diff;
+    if(parc!=null&&(!pc||pc.k===1))diff=Math.abs(a-parc)/parc;else diff=Math.abs(a-tot)/tot;
+    if(diff>(wide?.15:Math.max(.025,.05/tot)))continue;
+    const sim=[...norm(c.desc).trim().split(' ')].some(w=>w.length>=4&&words.has(w));
+    out.push({c,diff,dd,score:diff*100+Math.abs(dd)/3-(sim?2:0)})}
+  return out.sort((x,y)=>x.score-y.score).slice(0,wide?10:5).map(x=>x.c)}
+function linkTx(tid,cid){const t=cl(S.tx[tid]||{}),c=S.tx[cid];if(!t.id||!c)return;const cp=(c.pays||[])[0]||{};
+  let pi=t.pays.findIndex(p=>p.method==='credito');if(pi<0)pi=0;const p=t.pays[pi];const n=Math.max(1,p.n|0);
+  p.method=cp.method||'credito';if(cp.card)p.card=cp.card;else delete p.card;if(p.method!=='credito'){delete p.card;delete p.bill;p.n=1;delete p.parts;if(cp.acc)p.acc=cp.acc}
+  const ca=+c.amount||0;
+  if(n>1&&p.method==='credito'){const pc=parcOf(c.desc);if(cp.bill)p.bill=addM(cp.bill,-((pc?pc.k:1)-1));else delete p.bill}
+  else{if(t.pays.length===1){const tot=+t.amount||0;if(Math.abs(ca-tot)>.009&&tot>0){const f=ca/tot;t.items.forEach(i=>i.amount=r2((+i.amount||0)*f));const d=r2(ca-t.items.reduce((a,i)=>a+i.amount,0));if(d)t.items[0].amount=r2(t.items[0].amount+d);t.amount=ca}p.amount=ca}
+    if(p.method==='credito'){p.bill=cp.bill||billOf(p.card,c.date,0)}}
+  if(!t.billName)t.billName=String(c.desc||'').replace(/\s*\(parcela.*\)/i,'').trim();
+  t.link=cid;delete t.nolink;const c2=cl(c);c2.linkedTo=tid;Store.put('tx',c2);saveTx(t,S.tx[tid]);toast('Vinculado: conta uma vez só nos relatórios')}
+function unlinkTx(tid){const t=cl(S.tx[tid]||{});if(!t.id)return;const c=t.link&&S.tx[t.link];if(c){const c2=cl(c);delete c2.linkedTo;Store.put('tx',c2)}
+  delete t.link;if((t.pays||[]).some(p=>p.method==='credito'))t.nolink=1;t.linkIgn=[...new Set([...(t.linkIgn||[]),c&&c.id].filter(Boolean))];Store.put('tx',t);toast('Desvinculado')}
+function candRow(c,t){const card=(c.pays||[]).map(p=>p.card&&S.cards[p.card]?S.cards[p.card].name:METH[p.method]||'').filter(Boolean).join(' + ');const d=t?r2((+c.amount||0)-(+t.amount||0)):0;
+  return`<div class="li" style="cursor:default"><div class="grow"><div class="t">${esc(c.desc)}</div><div class="d">${esc(dL(c.date))} · ${esc(card)}${t&&Math.abs(d)>.009&&!parcOf(c.desc)?` · <span style="color:#ffd36b">${d>0?'+':'−'}${brl(Math.abs(d))} de diferença</span>`:''}</div></div><b class="num">${brl(+c.amount||0)}</b><button class="btn sm pri" data-act="lkPick" data-id="${esc(c.id)}">É esta</button></div>`}
+// depois de salvar uma nota ou abastecimento: "é esta?"
+function offerLink(tid,opt,done){opt=opt||{};done=done||(()=>{});const t=S.tx[tid];if(!t){done();return}
+  const L=linkCands(t,opt.wide);const credit=(t.pays||[]).some(p=>p.method==='credito');
+  const markNo=()=>{const x=S.tx[tid];if(x&&credit&&!x.link&&!x.nolink){const y=cl(x);y.nolink=1;Store.put('tx',y)}};
+  if(!L.length){if(opt.wide){toast('Não achei nenhuma transação importada parecida');return}markNo();if(credit)toast('Nenhuma transação do cartão parecida: ficou como “sem vínculo com cartão”. Aviso quando a fatura chegar.');done();return}
+  sheet(opt.wide?'Escolher a transação do cartão':'Essa compra já veio pela fatura?',`<p class="sm mu" style="margin-top:0">${esc(t.desc)} · ${esc(dL(t.date))} · <b>${brl(+t.amount||0)}</b>. ${opt.wide?'Transações importadas com valor e data próximos:':'Achei transação importada com valor e data parecidos. É a mesma compra? Se for, as duas viram uma só e contam uma vez nos relatórios (a nota fica com os itens e categorias).'}</p><div class="list">${L.map(c=>candRow(c,t)).join('')}</div><div class="btns" style="margin-top:12px"><button class="btn gh" data-act="lkNo" style="flex:1">Não, é outra compra</button></div>`,root=>{
+    root._act={lkPick(d){closeSheet();linkTx(tid,d.id);setTimeout(done,300)},lkNo(){const x=S.tx[tid];if(x){const y=cl(x);y.linkIgn=[...new Set([...(y.linkIgn||[]),...L.map(c=>c.id)])];if(credit&&!y.link)y.nolink=1;Store.put('tx',y)}closeSheet();if(credit)toast('Ficou como “sem vínculo com cartão”');setTimeout(done,300)}}})}
+let sugMemo={v:-1,L:[]};
+function linkSugs(){if(sugMemo.v===ver)return sugMemo.L;const L=[];for(const t of Object.values(S.tx))if(t.nolink&&!t.link&&!t.linkedTo){const c=linkCands(t);if(c.length)L.push({t,c:c[0]})}sugMemo={v:ver,L};return L}
+function linkH(){const L=linkSugs();if(!L.length)return'';return`<h2>Notas x fatura</h2><div class="card" style="margin-top:0"><p class="sm" style="margin-top:0">🔗 Achei ${L.length>1?L.length+' transações do cartão que parecem ser de notas já lançadas':'uma transação do cartão que parece ser de uma nota já lançada'}. Vincular?</p><div class="list">${L.slice(0,5).map(({t,c})=>`<div class="li" style="cursor:default;flex-wrap:wrap"><div class="grow"><div class="t">${esc(t.desc)} <span class="mu sm">(nota ${esc(dL(t.date))} · ${brl(+t.amount||0)})</span></div><div class="d">fatura: ${esc(c.desc)} · ${esc(dL(c.date))} · ${brl(+c.amount||0)}</div></div><div class="btns"><button class="btn sm pri" data-act="lkSug" data-t="${esc(t.id)}" data-c="${esc(c.id)}">Vincular</button><button class="btn sm gh" data-act="lkSugNo" data-t="${esc(t.id)}" data-c="${esc(c.id)}">Não é</button></div></div>`).join('')}</div></div>`}
+function linkAfterImport(imp){const L=linkSugs().filter(x=>x.c.imp===imp);if(!L.length)return;
+  sheet('Achei transações das suas notas',`<p class="sm mu" style="margin-top:0">Estas compras da fatura parecem ser de notas que já estavam lançadas como “sem vínculo com cartão”. Vincular faz contar uma vez só.</p><div class="list">${L.map(({t,c})=>`<div class="li" style="cursor:default;flex-wrap:wrap"><div class="grow"><div class="t">${esc(t.desc)} <span class="mu sm">(nota ${esc(dL(t.date))} · ${brl(+t.amount||0)})</span></div><div class="d">fatura: ${esc(c.desc)} · ${esc(dL(c.date))} · ${brl(+c.amount||0)}</div></div><div class="btns"><button class="btn sm pri" data-act="lkSug" data-t="${esc(t.id)}" data-c="${esc(c.id)}">Vincular</button><button class="btn sm gh" data-act="lkSugNo" data-t="${esc(t.id)}" data-c="${esc(c.id)}">Não é</button></div></div>`).join('')}</div>`,root=>{root._act={lkSug(d,b){linkTx(d.t,d.c);b.closest('.li').remove();if(!root.querySelector('.li'))closeSheet()},lkSugNo(d,b){A.lkSugNo(d);b.closest('.li').remove();if(!root.querySelector('.li'))closeSheet()}}})}
+function linkBadge(t){if(t.link)return`<div class="xs mu" style="margin-top:3px">🔗 vinculada à fatura${S.tx[t.link]?': '+esc(S.tx[t.link].desc):''}</div>`;if(t.nolink)return`<div class="xs" style="margin-top:3px;color:#ffd36b">sem vínculo com cartão</div>`;return''}
+function linkBox(t){if(!t||!S.tx[t.id]||t.type!=='out'||IMPSRC.has(t.src))return'';const c=t.link&&S.tx[t.link];
+  if(t.link)return`<div class="info">🔗 Vinculada à transação do cartão ${c?`“${esc(c.desc)}” (${esc(dL(c.date))} · ${brl(+c.amount||0)})`:'(a transação importada foi apagada)'}. Conta uma vez só. <button type="button" class="btn sm gh" data-act="lkUndo">Desvincular</button></div>`;
+  return`<div class="${t.nolink?'warn':'info'}">${t.nolink?'Sem vínculo com cartão. ':'Esta compra também veio na fatura ou no extrato? '}<button type="button" class="btn sm gh" data-act="lkFind">Procurar transação</button></div>`}
+
+/* ---------- abastecimentos ---------- */
+const FUELS=['Gasolina comum','Gasolina aditivada','Etanol','Diesel','GNV','Outro'];
+function cars(){return cfg().cars||[{id:'up',name:'VW UP'},{id:'prisma',name:'Prisma'}]}
+let fuelCar='';
+function fuelList(car){return Object.values(S.fuel).filter(f=>f.car===car&&+f.km>0).sort((a,b)=>(a.km-b.km)||a.date.localeCompare(b.date))}
+// consumo pelo método tanque cheio → tanque cheio: os parciais entram na soma de litros do próximo tanque cheio
+function fuelCycles(car){const L=fuelList(car),out=[];let last=null,lit=0,cost=0,n=0;
+  for(const f of L){if(!last){if(f.full)last=f;continue}lit+=+f.liters||0;cost+=+f.total||0;n++;
+    if(f.full){const km=f.km-last.km;if(km>0&&lit>0)out.push({from:last,to:f,km,liters:r2(lit),kml:km/lit,cost:r2(cost),cpk:cost/km,n});last=f;lit=0;cost=0;n=0}}
+  return out}
+function carStats(car){const C=fuelCycles(car);const km=C.reduce((a,c)=>a+c.km,0),lit=C.reduce((a,c)=>a+c.liters,0),cost=C.reduce((a,c)=>a+c.cost,0);
+  const L=fuelList(car);const mon=Object.values(S.fuel).filter(f=>f.car===car&&ym(f.date)===month);
+  return{C,avg:lit?km/lit:0,last:C.length?C[C.length-1].kml:0,cpk:km?cost/km:0,lastKm:L.length?L[L.length-1].km:0,mSpent:mon.reduce((a,f)=>a+(+f.total||0),0),mLit:mon.reduce((a,f)=>a+(+f.liters||0),0),open:L.length&&!L[L.length-1].full}}
+function stations(){const by={};for(const f of Object.values(S.fuel)){if(!(+f.price>0)||!f.station)continue;const k=norm(f.station).trim()+'|'+(f.fuel||'');const o=by[k]=by[k]||{name:f.station,fuel:f.fuel||'',lit:0,val:0,n:0,last:null};o.lit+=+f.liters||0;o.val+=(+f.price)*(+f.liters||0);o.n++;if(!o.last||f.date>o.last.date)o.last=f}
+  return Object.values(by).map(o=>({...o,avg:o.lit?o.val/o.lit:+o.last.price})).sort((a,b)=>a.fuel.localeCompare(b.fuel)||a.avg-b.avg)}
+const kml=v=>v?v.toFixed(1).replace('.',',')+' km/l':'—';
+V.carro=()=>{const cs=cars();if(!cs.find(c=>c.id===fuelCar))fuelCar=cs[0]?cs[0].id:'';const st=carStats(fuelCar);
+  const cmp=cs.map(c=>({c,s:carStats(c.id)}));const sts=stations();
+  const ents=Object.values(S.fuel).filter(f=>f.car===fuelCar).sort((a,b)=>b.date.localeCompare(a.date)||(b.km-a.km));
+  const cyc=new Map(st.C.map(c=>[c.to.id,c]));
+  return`<h2 style="margin-top:18px">Abastecimentos<span class="btns"><button class="btn sm gh" data-act="carsEdit">Carros</button><button class="btn sm pri" data-act="fuelNew">+ Abastecer</button></span></h2>
+  <div class="card" style="margin-top:0"><h3 style="margin-top:0">Consumo por carro</h3><div class="g${Math.min(3,Math.max(2,cmp.length))} sm">${cmp.map(({c,s})=>`<div class="tap" data-act="fuelCar" data-v="${esc(c.id)}" style="padding:8px;border-radius:10px;${c.id===fuelCar?'background:var(--s2)':''}"><div class="xs mu">${esc(c.name)}</div><b class="num" style="font-size:20px">${kml(s.avg)}</b><div class="xs mu">último ${kml(s.last)} · ${s.cpk?brl(s.cpk)+'/km':'—'}</div></div>`).join('')}</div><div class="xs mu" style="margin-top:8px">Média de tanque cheio a tanque cheio. Abastecimento parcial não fecha o ciclo: os litros dele entram no próximo tanque cheio.</div></div>
+  <div class="seg" style="margin:14px 0">${cs.map(c=>`<button class="${c.id===fuelCar?'on':''}" data-act="fuelCar" data-v="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>
+  <div class="card"><div class="g3 sm"><div><div class="xs mu">Gasto em ${esc(mS(month))}</div><b class="num">${brl(st.mSpent)}</b></div><div><div class="xs mu">Litros em ${esc(mS(month))}</div><b class="num">${st.mLit.toFixed(1).replace('.',',')} L</b></div><div><div class="xs mu">Último km</div><b class="num">${st.lastKm?st.lastKm.toLocaleString('pt-BR'):'—'}</b></div></div>${st.open?'<div class="xs mu" style="margin-top:6px">Ciclo aberto: o consumo aparece no próximo tanque cheio.</div>':''}${!st.C.length&&ents.length?'<div class="xs mu" style="margin-top:6px">O primeiro consumo aparece a partir do segundo tanque cheio com km.</div>':''}</div>
+  <h2>Histórico</h2>${ents.length?`<div class="list">${ents.map(f=>{const c=cyc.get(f.id);return`<button class="li" data-act="fuelEdit" data-id="${esc(f.id)}"><span class="cd" style="background:${f.full?'var(--gr)':'#ffd36b'}"></span><div class="grow"><div class="t">${esc(f.station||'Posto')} <span class="mu sm">${f.full?'tanque cheio':'parcial'}</span></div><div class="d">${esc(dL(f.date))} · ${(+f.liters||0).toFixed(2).replace('.',',')} L × ${brl(+f.price||0)} · ${f.km?(+f.km).toLocaleString('pt-BR')+' km':'sem km'}${c?` · <b class="pos">${kml(c.kml)}</b> em ${c.km} km`:''}</div>${S.tx[f.tx]?linkBadge(S.tx[f.tx]):''}</div><b class="num">${brl(+f.total||0)}</b></button>`}).join('')}</div>`:`<div class="empty">Nenhum abastecimento do ${esc((cs.find(c=>c.id===fuelCar)||{}).name||'carro')} ainda.<br><br><button class="btn pri" data-act="fuelNew">+ Abastecer</button></div>`}
+  <h2>Preço por posto</h2>${sts.length?`<div class="scroll"><table><thead><tr><th>Posto</th><th>Combustível</th><th style="text-align:right">Média R$/L</th><th style="text-align:right">Último</th><th style="text-align:right">Vezes</th></tr></thead><tbody>${sts.map(o=>`<tr><td>${esc(o.name)}</td><td class="sm">${esc(o.fuel||'—')}</td><td class="num" style="text-align:right">${o.avg.toFixed(3).replace('.',',')}</td><td class="num sm" style="text-align:right">${(+o.last.price).toFixed(3).replace('.',',')} <span class="mu">${esc(dL(o.last.date))}</span></td><td class="num" style="text-align:right">${o.n}</td></tr>`).join('')}</tbody></table></div>`:'<div class="card sm mu">Os postos aparecem aqui conforme vocês abastecem.</div>'}`};
+function fuelPrompt(){return`Você vai ler o PRINT (captura de tela) de um abastecimento de combustível, normalmente do app do posto (Shell Box, Abastece Aí, Premmia etc.) ou da notificação do banco.
+Responda APENAS com um bloco JSON válido, sem texto antes ou depois, neste formato:
+{
+  "formato": "abastecimento-casa-v1",
+  "posto": "Nome do posto como aparece",
+  "data": "AAAA-MM-DD",
+  "hora": "HH:MM",
+  "combustivel": "Gasolina comum | Gasolina aditivada | Etanol | Diesel | GNV | Outro",
+  "litros": 0.00,
+  "preco_litro": 0.000,
+  "subtotal": 0.00,
+  "desconto": 0.00,
+  "total": 0.00,
+  "cartao_final": "1234",
+  "forma_pagamento": "credito | debito | pix | dinheiro | outro",
+  "id_transacao": ""
+}
+Regras:
+1. Números com ponto decimal, sem "R$" e sem separador de milhar.
+2. "total" é o valor efetivamente pago (já com desconto). "subtotal" é antes do desconto.
+3. Se um campo não aparecer, use null. Não invente.
+4. "cartao_final" são os 4 últimos dígitos do cartão, se aparecerem.
+5. "litros" × "preco_litro" deve dar o "subtotal" (ou o "total", se não houver desconto). Se não bater, releia o print antes de responder.
+6. Se o print não for de abastecimento, responda {"erro": "não é abastecimento"}.
+7. Não crie artefato nem arquivo: responda direto no chat, num único bloco de código json.`}
+function fuelFromJson(o,f){const n=v=>v==null||v===''?0:num(String(v));if(/^\d{4}-\d{2}-\d{2}$/.test(o.data||''))f.date=o.data;if(o.posto)f.station=String(o.posto).trim();
+  const fu=norm(o.combustivel||'');f.fuel=/etanol|alcool/.test(fu)?'Etanol':/aditiv|premium|v.power|podium/.test(fu)?'Gasolina aditivada':/gasolina/.test(fu)?'Gasolina comum':/diesel/.test(fu)?'Diesel':/gnv/.test(fu)?'GNV':f.fuel;
+  if(n(o.litros))f.liters=n(o.litros);if(n(o.preco_litro))f.price=n(o.preco_litro);if(n(o.total))f.total=n(o.total);else if(n(o.subtotal))f.total=r2(n(o.subtotal)-n(o.desconto));
+  if(!f.price&&f.liters&&n(o.subtotal||o.total))f.price=Math.round(n(o.subtotal||o.total)/f.liters*1000)/1000;f.discount=n(o.desconto)||0;
+  const c4=String(o.cartao_final||'').replace(/\D/g,'').slice(-4);if(c4)f.card4=c4;const fp=norm(o.forma_pagamento||'');f.method=/debito/.test(fp)?'debito':/pix/.test(fp)?'pix':/dinheiro/.test(fp)?'dinheiro':Object.keys(S.cards).length?'credito':'pix';
+  if(c4){const c=Object.values(S.cards).find(x=>x.last4===c4);if(c){f.card=c.id;f.method='credito'}}if(o.id_transacao)f.tid=String(o.id_transacao);return f}
+function fuelSheet(f0){const isNew=!f0;const f=f0?cl(f0):{id:uid(),car:fuelCar||cars()[0].id,date:today(),km:'',liters:0,price:0,total:0,station:'',fuel:'Gasolina comum',full:true,method:Object.keys(S.cards).length?'credito':'pix',card:firstCard(),who:me()};
+  const hold={rcpt:[]};
+  const prevKm=()=>{const L=fuelList(f.car).filter(x=>x.id!==f.id&&x.date<=f.date);return L.length?L[L.length-1].km:0};
+  const body=()=>`${isNew?`<div class="card" style="margin-top:0"><h3 style="margin-top:0">Print do posto</h3><div class="xs mu" id="fuS">Como nas notas e faturas: copie o prompt, mande com o print ao ChatGPT ou ao Claude e cole a resposta aqui. Ou preencha os campos abaixo à mão.</div><textarea id="fuJt" style="margin-top:8px" placeholder='{ "formato": "abastecimento-casa-v1", ... }'></textarea><div class="btns" style="margin-top:6px;flex-wrap:wrap"><button type="button" class="btn sm pri" data-act="fuJread">Ler</button><button type="button" class="btn sm gh" data-act="fuJprompt">Prompt ChatGPT</button><button type="button" class="btn sm gh" data-act="fuJprompt">Prompt Claude</button><label class="btn sm gh" style="display:inline-flex;align-items:center">📎 Guardar print<input type="file" id="fuP" accept="image/*" hidden></label></div></div>`:''}
+  <label class="f"><span>Carro</span><div class="seg" data-seg="car">${cars().map(c=>`<button type="button" class="${c.id===f.car?'on':''}" data-v="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div></label>
+  <div class="g2"><label class="f"><span>Km atual (hodômetro)</span><input id="fuK" inputmode="numeric" value="${f.km||''}" placeholder="${prevKm()?'último: '+prevKm():'ex.: 45210'}"></label><label class="f"><span>Completou o tanque?</span><div class="seg" data-seg="full"><button type="button" class="${f.full?'on':''}" data-v="1">Sim, cheio</button><button type="button" class="${f.full?'':'on'}" data-v="0">Parcial</button></div></label></div>
+  <div class="g2"><label class="f"><span>Data</span><input type="date" id="fuD" value="${esc(f.date)}"></label><label class="f"><span>Posto</span><input id="fuN" value="${esc(f.station)}" placeholder="Ex.: Shell Av. Rebouças"></label></div>
+  <div class="g2"><label class="f"><span>Combustível</span><select id="fuF">${FUELS.map(x=>`<option${x===f.fuel?' selected':''}>${x}</option>`).join('')}</select></label><label class="f"><span>Litros</span><input id="fuL" inputmode="decimal" class="num" value="${f.liters?String(f.liters).replace('.',','):''}"></label></div>
+  <div class="g2"><label class="f"><span>Preço por litro</span><input id="fuR" inputmode="decimal" class="num" value="${f.price?String(f.price).replace('.',','):''}"></label><label class="f"><span>Total pago</span><input id="fuT" inputmode="decimal" class="num" value="${fin(f.total)}"></label></div>
+  ${f.discount?`<div class="xs mu" style="margin:-4px 0 8px">Desconto do posto: ${brl(f.discount)}</div>`:''}
+  ${isNew?`<div class="g2"><label class="f"><span>Pagamento</span><select id="fuM">${Object.entries(METH).map(([k,v])=>`<option value="${k}"${k===f.method?' selected':''}>${v}</option>`).join('')}</select></label><label class="f"><span>Cartão</span><select id="fuC"><option value="">—</option>${Object.values(S.cards).map(c=>`<option value="${c.id}"${c.id===f.card?' selected':''}>${esc(c.name)}${c.last4?' •'+esc(c.last4):''}</option>`).join('')}</select></label></div>${f.card4&&!f.card?`<div class="xs" style="color:#ffd36b;margin:-4px 0 8px">Cartão final ${esc(f.card4)} não está cadastrado. Escolha o cartão (ou cadastre os 4 dígitos em Cartões).</div>`:''}`:`${S.tx[f.tx]?`<div class="info">Lançamento no extrato: ${esc(S.tx[f.tx].desc)} · ${brl(+S.tx[f.tx].amount||0)} <button type="button" class="btn sm gh" data-act="fuTx">Abrir</button></div>`:''}`}
+  <div id="fuW"></div><div class="btns"><button class="btn pri" data-act="fuSave" style="flex:1">${isNew?'Salvar abastecimento':'Salvar'}</button>${isNew?'':'<button class="btn pk" data-act="fuDel">Excluir</button>'}</div>`;
+  const read=root=>{f.car=root.querySelector('[data-seg=car] .on')?.dataset.v||f.car;f.full=(root.querySelector('[data-seg=full] .on')?.dataset.v||'1')==='1';f.km=parseInt(String($('#fuK').value).replace(/\D/g,''))||0;f.date=$('#fuD').value||today();f.station=$('#fuN').value.trim();f.fuel=$('#fuF').value;f.liters=num($('#fuL').value);f.price=num($('#fuR').value);f.total=num($('#fuT').value);if($('#fuM')){f.method=$('#fuM').value;f.card=$('#fuC').value}};
+  const apply=(o,root)=>{read(root);fuelFromJson(o,f);root.innerHTML=body();$('#fuS')&&($('#fuS').innerHTML='<span class="pos">Print lido ✓</span> Confira os valores e informe o km.');setTimeout(()=>{const k=$('#fuK');if(k)k.focus()},50)};
+  sheet(isNew?'Novo abastecimento':'Editar abastecimento',body(),root=>{
+    root.oninput=e=>{const id=e.target.id;if(id==='fuL'||id==='fuR'){const l=num($('#fuL').value),p=num($('#fuR').value);if(l&&p&&!f.discount)$('#fuT').value=fin(r2(l*p))}};
+    root.onchange=async e=>{const el=e.target;if(el.id==='fuP'&&el.files[0]){const file=el.files[0];el.value='';$('#fuS').textContent='Guardando o print…';uploadRcpt(file,hold,()=>{$('#fuS').innerHTML='<span class="pos">Print guardado ✓</span> Ele fica junto do gasto.'})}};
+    root._act={fuJprompt(){copy(fuelPrompt())},
+      fuJread(){const arr=parseNotes($('#fuJt').value);const o=arr.find(x=>!x._err);const S2=$('#fuS');
+        if(!o){S2.innerHTML=`<span class="neg">${arr.length?'O JSON veio com erro de formatação. Peça para a IA responder de novo só com o JSON.':'Não encontrei nenhum JSON no texto colado.'}</span>`;return}
+        if(o.erro){S2.innerHTML='<span class="neg">A IA disse que o print não é de abastecimento.</span>';return}
+        const n=v=>v==null||v===''?0:num(String(v));const L=n(o.litros),P=n(o.preco_litro),T=n(o.total),Sb=n(o.subtotal),D=n(o.desconto);
+        if(!L&&!T){S2.innerHTML='<span class="neg">O JSON não tem litros nem total. Confira se é o formato abastecimento-casa-v1.</span>';return}
+        const w=[];if(o.formato&&o.formato!=='abastecimento-casa-v1')w.push('formato diferente do esperado');if(!/^\d{4}-\d{2}-\d{2}$/.test(o.data||''))w.push('data não reconhecida');
+        const near=(a,b)=>Math.abs(a-b)<=Math.max(.15,b*.01);if(L&&P){const lp=L*P;if(Sb?!near(lp,Sb):(T&&!near(lp,T)&&!near(lp-D,T)))w.push(`litros × preço dá ${brl(lp)}, confira os números`)}if(Sb&&T&&!near(Sb-D,T))w.push('subtotal menos desconto não bate com o total')
+        apply(o,root);if(w.length)$('#fuS').innerHTML=`<span style="color:#ffd36b">Lido, mas confira: ${esc(w.join('; '))}.</span>`},
+      fuTx(){A.tx({id:f.tx})},
+      fuDel(){ask('Excluir este abastecimento'+(S.tx[f.tx]&&S.tx[f.tx].src==='fuel'?' e o gasto dele no extrato':'')+'?',()=>{if(S.tx[f.tx]&&S.tx[f.tx].src==='fuel')delTx(f.tx);Store.del('fuel',f.id);closeSheet()})},
+      fuSave(){read(root);if(!(f.liters>0)){toast('Informe os litros');return}if(!(f.total>0)){if(f.price>0)f.total=r2(f.liters*f.price);else{toast('Informe o total pago');return}}if(!(f.price>0))f.price=Math.round(f.total/f.liters*1000)/1000;
+        if(!f.km){toast('Informe o km do hodômetro');return}
+        const pk=prevKm();const go2=()=>saveFuel(f,isNew,hold);if(pk&&f.km<=pk){ask(`O km informado (${f.km}) é menor ou igual ao do abastecimento anterior (${pk}). Salvar assim mesmo?`,go2,'Salvar');return}go2()}};
+  })}
+function saveFuel(f,isNew,hold){fuelCar=f.car;f.ts=f.ts||Date.now();const carN=(cars().find(c=>c.id===f.car)||{}).name||'';
+  const m=matchCat('Veículo','Combustível','combustivel posto','out');const name=`${f.fuel} ${f.liters.toFixed(2).replace('.',',')} L · ${carN}`;
+  if(isNew){if(f.method==='credito'&&!f.card){toast('Escolha o cartão');return}
+    const t={id:uid(),type:'out',src:'fuel',fuelId:f.id,date:f.date,desc:f.station||'Combustível',who:f.who||me(),items:[{name,amount:f.total,cat:m.c,sub:m.s,ess:true}],pays:[{method:f.method,card:f.method==='credito'?f.card:undefined,amount:f.total,n:1}],amount:f.total,cat:m.c,sub:m.s,ts:Date.now()};
+    if(f.method!=='credito'&&acc0())t.pays[0].acc=acc0();if(hold.rcpt.length)t.rcpt=hold.rcpt.slice();f.tx=t.id;delete f.method;delete f.card;
+    Store.put('fuel',f);saveTx(t,null);closeSheet();toast('Abastecimento salvo');if(route!=='carro')go('carro');setTimeout(()=>offerLink(t.id,{}),350)}
+  else{Store.put('fuel',f);const t=S.tx[f.tx];if(t&&t.src==='fuel'&&!t.link){const t2=cl(t);t2.date=f.date;t2.desc=f.station||t2.desc;t2.items=[{...t2.items[0],name,amount:f.total}];t2.amount=f.total;if(t2.pays.length===1)t2.pays[0].amount=f.total;saveTx(t2,t)}closeSheet();toast('Alterado')}}
+function carsSheet(){const L=cl(cars());const body=()=>L.map((c,i)=>`<div class="row" style="gap:8px;margin-bottom:8px"><input data-car="${i}" value="${esc(c.name)}" style="flex:1"><button type="button" class="xb" data-act="carDel" data-i="${i}" aria-label="Remover">×</button></div>`).join('')+`<button type="button" class="btn sm gh" data-act="carAdd">+ Carro</button><div class="btns" style="margin-top:12px"><button class="btn pri" data-act="carSave" style="flex:1">Salvar</button></div>`;
+  sheet('Carros',`<div id="carL">${body()}</div>`,root=>{root.oninput=e=>{if(e.target.dataset.car!=null)L[+e.target.dataset.car].name=e.target.value};
+    root._act={carAdd(){L.push({id:'c'+uid().slice(-6),name:''});$('#carL').innerHTML=body()},carDel(d){const c=L[+d.i];if(Object.values(S.fuel).some(f=>f.car===c.id)){toast('Esse carro tem abastecimentos: renomeie em vez de remover');return}L.splice(+d.i,1);$('#carL').innerHTML=body()},
+      carSave(){const ok=L.filter(c=>c.name.trim()).map(c=>({id:c.id,name:c.name.trim()}));if(!ok.length){toast('Deixe pelo menos um carro');return}const cf=cl(cfg());cf.cars=ok;Store.cfg(cf);closeSheet()}}})}
+Object.assign(A,{
+  fuelNew(){fuelSheet()},fuelEdit(d){const f=S.fuel[d.id];if(f)fuelSheet(f)},fuelCar(d){fuelCar=d.v;render()},carsEdit(){carsSheet()},nFuel(){fuelSheet()},
+  lkSug(d){linkTx(d.t,d.c)},lkSugNo(d){const t=S.tx[d.t];if(!t)return;const t2=cl(t);t2.linkIgn=[...new Set([...(t2.linkIgn||[]),d.c])];Store.put('tx',t2)}
+});
 document.addEventListener('click',e=>{
   const sg=e.target.closest('[data-seg] button');if(sg){sg.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===sg));if(sg.parentNode.dataset.seg==='who'&&route==='ajustes'&&!sg.closest('#sheet'))ls.set('fcasa.who',sg.dataset.v);return}
   const g=e.target.closest('[data-go]');if(g){closeSheet();go(g.dataset.go);return}
