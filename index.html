@@ -164,6 +164,7 @@ th{color:var(--mu);font-weight:500}
 <header class="top"><div class="wrap">
   <span class="dot" id="sync" title="Sincronização"></span>
   <div class="brand">Finanças da casa<small id="syncTxt">carregando…</small></div>
+  <button class="ib" id="eyeB" data-act="eye" aria-label="Esconder valores" title="Esconder/mostrar valores"></button>
   <div class="mnav">
     <button class="ib" data-act="mprev" aria-label="Mês anterior"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg></button>
     <b id="mlabel"></b>
@@ -188,7 +189,8 @@ th{color:var(--mu);font-weight:500}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const p2=n=>String(n).padStart(2,'0');
-const brl=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+let HIDEV=(()=>{try{return localStorage.getItem('fcasa.hide')==='1'}catch(e){return false}})();
+const brl=v=>HIDEV?'R$ ••••':(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
 const ym=s=>String(s).slice(0,7);
@@ -299,15 +301,22 @@ async function goDb(){
   rt=sb.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{if(p.eventType==='DELETE'){const o=p.old||{};if(o.col&&S[o.col])delete S[o.col][o.id]}else applyDoc(p.new);ver++;sched()}).subscribe();
 }
 const CFG=window.FCASA_CONFIG||{};
+const LOCKMS=15*60e3;
+function seen(){if(document.visibilityState==='visible'&&sbUser)ls.set('fcasa.seen',Date.now())}
+function stale(){const t=ls.get('fcasa.seen',0);return t&&Date.now()-t>=LOCKMS}
+async function lockNow(){if(!sb||!sbUser)return;const em=sbUser.email;for(const c of COLS)S[c]={};S.cfg=null;ver++;closeSheet();await sb.auth.signOut({scope:'local'});ls.set('fcasa.seen',0);authUI('login');$('#auE').value=em||'';$('#auP').value='';authMsg('Você ficou 15 minutos ou mais fora do app. Digite a senha para entrar de novo.',true);sched()}
+setInterval(seen,30000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){if(sbUser)ls.set('fcasa.seen',Date.now())}else if(sbUser&&stale())lockNow();else seen()});
 async function init(){
   if(!(CFG.url&&CFG.anonKey&&window.supabase)){goLocal();toast('Supabase não configurado: usando só este aparelho');return}
   firstPw=/type=(invite|recovery)/.test(location.hash);
   sb=window.supabase.createClient(CFG.url,CFG.anonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+  let lockMsg=false;if(!firstPw&&stale()){const{data:d0}=await sb.auth.getSession();if(d0&&d0.session){$('#auE').value=d0.session.user.email||'';await sb.auth.signOut({scope:'local'});lockMsg=true}ls.set('fcasa.seen',0)}
   sb.auth.onAuthStateChange((ev,session)=>{
     if(ev==='PASSWORD_RECOVERY'){authUI('reset');return}
-    if(session&&session.user){sbUser=session.user;if(firstPw&&authMode!=='reset'&&!started){authUI('reset');return}if(!started&&authMode!=='reset'){started=true;authUI(null);goDb()}}
+    if(session&&session.user){sbUser=session.user;if(firstPw&&authMode!=='reset'&&!started){authUI('reset');return}if(!started&&authMode!=='reset'){started=true;authUI(null);ls.set('fcasa.seen',Date.now());goDb()}}
     else if(ev==='SIGNED_OUT'){sbUser=null;started=false;authUI('login')}});
-  const{data}=await sb.auth.getSession();if(!data.session&&authMode!=='reset'){authUI('login');const em=/error_description=([^&]+)/.exec(location.hash);if(em)authMsg('Link inválido ou expirado. Use "Esqueci minha senha" para receber outro.')}
+  const{data}=await sb.auth.getSession();if(!data.session&&authMode!=='reset'){authUI('login');if(lockMsg)authMsg('Você ficou 15 minutos ou mais fora do app. Digite a senha para entrar de novo.',true);const em=/error_description=([^&]+)/.exec(location.hash);if(em)authMsg('Link inválido ou expirado. Use "Esqueci minha senha" para receber outro.')}
 }
 let authMode=null;
 function authUI(m){authMode=m;const A=$('#auth');A.classList.toggle('on',!!m);if(!m)return;$('#auE').required=(m!=='reset');
@@ -723,8 +732,9 @@ function payBill(cid,cm){const c=S.cards[cid];const rest=r2(billTot(cid,cm)-bill
   ${accs().length?`<label class="f"><span>Pago com a conta</span><select id="pbA">${accOpts(acc0())}</select></label>`:'<p class="xs mu">Dica: cadastre suas contas em Mais › Contas para o pagamento descontar do saldo.</p>'}
   <button class="btn pri" data-act="pbOk" style="width:100%">Registrar pagamento</button>`,root=>{root._act={pbOk(){const v=num($('#pbV').value);if(!(v>0)){toast('Informe o valor');return}
     Store.put('tx',{id:uid(),type:'xfer',from:$('#pbA')?$('#pbA').value:'',card:cid,bill:cm,amount:v,date:$('#pbD').value||today(),desc:'Pagamento fatura '+c.name,who:me(),ts:Date.now()});closeSheet();toast('Fatura '+(v>=rest-.01?'paga':'paga em parte'))}}})}
+const EYE_ON='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>',EYE_OFF='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-7 0-11-7-11-7a19 19 0 0 1 5.1-5.9M9.9 5.2A9.7 9.7 0 0 1 12 5c7 0 11 7 11 7a19 19 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M1 1l22 22"/></svg>';
 function render(){
-  $('#mlabel').textContent=mL(month);
+  $('#mlabel').textContent=mL(month);{const eb=$('#eyeB');if(eb){eb.innerHTML=HIDEV?EYE_OFF:EYE_ON;eb.setAttribute('aria-label',HIDEV?'Mostrar valores':'Esconder valores');eb.setAttribute('aria-pressed',HIDEV?'true':'false')}}
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.go===route||(t.dataset.go==='mais'&&!['inicio','extrato','analise'].includes(route))));
   if(mode==='loading')return;
   const ae=document.activeElement,id=ae&&ae.id,pos=id&&ae.selectionStart;
@@ -1297,6 +1307,7 @@ function budSheet(id){const b=cfg().bud||{};const nm=catById(id)?catName(id):sub
 
 /* ---------- ações ---------- */
 const A={
+  eye(){HIDEV=!HIDEV;try{localStorage.setItem('fcasa.hide',HIDEV?'1':'0')}catch(e){}if($('#sheet').classList.contains('open'))closeSheet();render();toast(HIDEV?'Valores escondidos':'Valores visíveis')},
   mprev(){month=addM(month,-1);render()},mnext(){month=addM(month,1);render()},close:closeSheet,
   add(){sheet('Novo lançamento',`<div class="grid2">${[['nGasto','Gasto','compra, conta, pix…'],['nEntrada','Entrada','salário, extra, reembolso'],['nota','Nota fiscal','colar JSON do ChatGPT ou Claude'],['nFuel','Abastecimento','print do posto ou à mão'],['nFixa','Conta fixa','aluguel, luz, condomínio'],['nInv','Investimento','aporte ou rendimento'],['nImp','Importar','fatura, nota, extrato'],['nXfer','Transferência','entre contas']].map(([a,t,s])=>`<button class="tile" data-act="${a}" style="background:var(--s2)"><b>${t}</b><span>${s}</span></button>`).join('')}</div>`)},
   essEdit(){essSheet()},
@@ -1426,8 +1437,8 @@ V.carro=()=>{const cs=cars();if(!cs.find(c=>c.id===fuelCar))fuelCar=cs[0]?cs[0].
   <div class="card" style="margin-top:0"><h3 style="margin-top:0">Consumo por carro</h3><div class="g${Math.min(3,Math.max(2,cmp.length))} sm">${cmp.map(({c,s})=>`<div class="tap" data-act="fuelCar" data-v="${esc(c.id)}" style="padding:8px;border-radius:10px;${c.id===fuelCar?'background:var(--s2)':''}"><div class="xs mu">${esc(c.name)}</div><b class="num" style="font-size:20px">${kml(s.avg)}</b><div class="xs mu">último ${kml(s.last)} · ${s.cpk?brl(s.cpk)+'/km':'—'}</div></div>`).join('')}</div><div class="xs mu" style="margin-top:8px">Média de tanque cheio a tanque cheio. Abastecimento parcial não fecha o ciclo: os litros dele entram no próximo tanque cheio.</div></div>
   <div class="seg" style="margin:14px 0">${cs.map(c=>`<button class="${c.id===fuelCar?'on':''}" data-act="fuelCar" data-v="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>
   <div class="card"><div class="g3 sm"><div><div class="xs mu">Gasto em ${esc(mS(month))}</div><b class="num">${brl(st.mSpent)}</b></div><div><div class="xs mu">Litros em ${esc(mS(month))}</div><b class="num">${st.mLit.toFixed(1).replace('.',',')} L</b></div><div><div class="xs mu">Último km</div><b class="num">${st.lastKm?st.lastKm.toLocaleString('pt-BR'):'—'}</b></div></div>${st.open?'<div class="xs mu" style="margin-top:6px">Ciclo aberto: o consumo aparece no próximo tanque cheio.</div>':''}${!st.C.length&&ents.length?'<div class="xs mu" style="margin-top:6px">O primeiro consumo aparece a partir do segundo tanque cheio com km.</div>':''}</div>
-  <h2>Histórico</h2>${ents.length?`<div class="list">${ents.map(f=>{const c=cyc.get(f.id);return`<button class="li" data-act="fuelEdit" data-id="${esc(f.id)}"><span class="cd" style="background:${f.full?'var(--gr)':'#ffd36b'}"></span><div class="grow"><div class="t">${esc(f.station||'Posto')} <span class="mu sm">${f.full?'tanque cheio':'parcial'}</span></div><div class="d">${esc(dL(f.date))} · ${(+f.liters||0).toFixed(2).replace('.',',')} L × ${brl(+f.price||0)} · ${f.km?(+f.km).toLocaleString('pt-BR')+' km':'sem km'}${c?` · <b class="pos">${kml(c.kml)}</b> em ${c.km} km`:''}</div>${S.tx[f.tx]?linkBadge(S.tx[f.tx]):''}</div><b class="num">${brl(+f.total||0)}</b></button>`}).join('')}</div>`:`<div class="empty">Nenhum abastecimento do ${esc((cs.find(c=>c.id===fuelCar)||{}).name||'carro')} ainda.<br><br><button class="btn pri" data-act="fuelNew">+ Abastecer</button></div>`}
-  <h2>Preço por posto</h2>${sts.length?`<div class="scroll"><table><thead><tr><th>Posto</th><th>Combustível</th><th style="text-align:right">Média R$/L</th><th style="text-align:right">Último</th><th style="text-align:right">Vezes</th></tr></thead><tbody>${sts.map(o=>`<tr><td>${esc(o.name)}</td><td class="sm">${esc(o.fuel||'—')}</td><td class="num" style="text-align:right">${o.avg.toFixed(3).replace('.',',')}</td><td class="num sm" style="text-align:right">${(+o.last.price).toFixed(3).replace('.',',')} <span class="mu">${esc(dL(o.last.date))}</span></td><td class="num" style="text-align:right">${o.n}</td></tr>`).join('')}</tbody></table></div>`:'<div class="card sm mu">Os postos aparecem aqui conforme vocês abastecem.</div>'}`};
+  <h2>Histórico</h2>${ents.length?`<div class="list">${ents.map(f=>{const c=cyc.get(f.id);return`<button class="li" data-act="fuelEdit" data-id="${esc(f.id)}"><span class="cd" style="background:${f.full?'var(--gr)':'#ffd36b'}"></span><div class="grow"><div class="t">${esc(f.station||'Posto')} <span class="mu sm">${f.full?'tanque cheio':'parcial'}</span></div><div class="d">${esc(dL(f.date))} · ${(+f.liters||0).toFixed(2).replace('.',',')} L${HIDEV?'':' × '+brl(+f.price||0)} · ${f.km?(+f.km).toLocaleString('pt-BR')+' km':'sem km'}${c?` · <b class="pos">${kml(c.kml)}</b> em ${c.km} km`:''}</div>${S.tx[f.tx]?linkBadge(S.tx[f.tx]):''}</div><b class="num">${brl(+f.total||0)}</b></button>`}).join('')}</div>`:`<div class="empty">Nenhum abastecimento do ${esc((cs.find(c=>c.id===fuelCar)||{}).name||'carro')} ainda.<br><br><button class="btn pri" data-act="fuelNew">+ Abastecer</button></div>`}
+  <h2>Preço por posto</h2>${sts.length?`<div class="scroll"><table><thead><tr><th>Posto</th><th>Combustível</th><th style="text-align:right">Média R$/L</th><th style="text-align:right">Último</th><th style="text-align:right">Vezes</th></tr></thead><tbody>${sts.map(o=>`<tr><td>${esc(o.name)}</td><td class="sm">${esc(o.fuel||'—')}</td><td class="num" style="text-align:right">${HIDEV?'••••':o.avg.toFixed(3).replace('.',',')}</td><td class="num sm" style="text-align:right">${HIDEV?'••••':(+o.last.price).toFixed(3).replace('.',',')} <span class="mu">${esc(dL(o.last.date))}</span></td><td class="num" style="text-align:right">${o.n}</td></tr>`).join('')}</tbody></table></div>`:'<div class="card sm mu">Os postos aparecem aqui conforme vocês abastecem.</div>'}`};
 function stBill(st,skip){const k=norm(st).trim();if(!k)return'';const L=Object.values(S.fuel).filter(f=>f.id!==skip&&norm(f.station).trim()===k).sort((a,b)=>b.date.localeCompare(a.date));for(const f of L){const t=S.tx[f.tx];const n=f.billName||(t&&t.billName);if(n)return n}return''}
 function fuelPrompt(){return`Você vai ler o PRINT (captura de tela) de um abastecimento de combustível, normalmente do app do posto (Shell Box, Abastece Aí, Premmia etc.) ou da notificação do banco.
 Responda APENAS com um bloco JSON válido, sem texto antes ou depois, neste formato:
