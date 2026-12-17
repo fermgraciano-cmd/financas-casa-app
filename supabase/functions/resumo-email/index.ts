@@ -27,7 +27,7 @@ const addM = (date: string, k: number) => {
 };
 const hojeBR = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
 
-type Linha = { data: string; nome: string; valor: number; parc?: boolean };
+type Linha = { data: string; nome: string; valor: number; parc?: boolean; antiga?: boolean; compra?: string };
 const ym = (d: string) => d.slice(0, 7);
 const addYM = (m: string, k: number) => addM(m + "-01", k).slice(0, 7);
 const p2 = (n: number) => String(n).padStart(2, "0");
@@ -52,12 +52,15 @@ function montar(txs: any[], cards: Record<string, any>) {
       const c = p.method === "credito" && p.card ? cards[p.card] : null;
       for (let k = 0; k < n; k++) {
         const v = Math.round((Array.isArray(p.parts) && p.parts.length === n ? +p.parts[k] : (+p.amount || 0) / n) * 100) / 100;
-        const nome = (t.desc || "Gasto") + (nt > 1 ? ` (${k0 + k + 1}/${nt})` : "");
+        const idx = k0 + k + 1, compra = ym(addM(t.date, -k0)); // mês em que a compra foi feita (parcela 1)
+        const nome = (t.desc || "Gasto") + (nt > 1 ? ` · parcela ${idx}/${nt}` + (idx > 1 ? ` · compra de ${compra.slice(5)}/${compra.slice(0, 4)}` : "") : "");
+        const dp = String(t.desc || "").match(/parcela\s*(\d+)\s*\/\s*(\d+)/i); // parcela avulsa importada, ex.: "(parcela 12/12)"
+        const extra = { parc: nt > 1 || !!dp, antiga: (nt > 1 && idx > 1) || (!!dp && +dp[1] > 1), compra };
         if (c) {
           const cm = p.bill ? addYM(p.bill, k) : addYM(billOf(c, t.date), k);
           const key = c.id + "|" + cm;
-          (fat[key] = fat[key] || { card: c, cm, itens: [] }).itens.push({ data: k ? addM(t.date, k) : t.date, nome, valor: v, parc: nt > 1 });
-        } else outros.push({ data: k ? addM(t.date, k) : t.date, nome, valor: v, parc: nt > 1 });
+          (fat[key] = fat[key] || { card: c, cm, itens: [] }).itens.push({ data: k ? addM(t.date, k) : t.date, nome, valor: v, ...extra });
+        } else outros.push({ data: k ? addM(t.date, k) : t.date, nome, valor: v, ...extra });
       }
     }
   }
@@ -78,7 +81,12 @@ function selecionar(m: ReturnType<typeof montar>, cards: Record<string, any>, de
       const f = m.fat[c.id + "|" + aberta]; if (f) faturas.push({ ...f, itens: f.itens.filter((x) => x.data <= ate || x.parc), status: "aberta" });
     }
   } else {
-    for (const f of Object.values(m.fat)) { const it = f.itens.filter((x) => dentro(x.data)); if (it.length) faturas.push({ ...f, itens: it, status: closeDate(f.card, f.cm) <= ate ? "fechou" : "aberta" }); }
+    // faturas inteiras: as que fecharam dentro do período e a que está aberta no último dia
+    for (const f of Object.values(m.fat)) {
+      const fc = closeDate(f.card, f.cm), aberta = billOf(f.card, ate);
+      if (fc >= de && fc <= ate) faturas.push({ ...f, status: "fechou" });
+      else if (f.cm === aberta) faturas.push({ ...f, itens: f.itens.filter((x) => x.data <= ate || x.parc), status: "aberta" });
+    }
   }
   faturas = faturas.sort((a, b) => (a.card.name || "").localeCompare(b.card.name || "") || a.cm.localeCompare(b.cm));
   return { faturas, outros: m.outros.filter((x) => dentro(x.data)), entradas: m.entradas.filter((x) => dentro(x.data)) };
@@ -104,15 +112,15 @@ function gerar(sel: ReturnType<typeof selecionar>, periodo: string, semanal: boo
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#111827">
     <h1 style="font-size:20px;margin:0 0 4px">Finanças da casa · ${semanal ? "resumo da semana" : "resumo"}</h1>
     <p style="margin:0;color:#6b7280">${periodo}</p>
-    <ul style="font-size:15px;margin:16px 0 0;padding-left:18px">${sel.faturas.map((f) => `<li>Fatura ${esc(f.card.name || "cartão")} ${f.status === "fechou" ? "fechada" : "aberta"} (vence ${dBR(dueDate(f.card, f.cm))}): <b>${brl(soma(f.itens))}</b></li>`).join("")}<li>Outros gastos: <b>${brl(soma(sel.outros))}</b></li><li>Entradas: <b>${brl(te)}</b></li></ul>
-    ${sel.faturas.map((f) => tabela(tituloFat(f), "Estabelecimento", f.itens, f.status === "fechou" ? "#6b7280" : "#be123c", partes(f.itens))).join("")}
+    <ul style="font-size:15px;margin:16px 0 0;padding-left:18px">${sel.faturas.map((f) => `<li>Fatura ${esc(f.card.name || "cartão")} ${f.status === "fechou" ? "fechada" : "aberta"} (vence ${dBR(dueDate(f.card, f.cm))}): <b>${brl(soma(f.itens))}</b> · compras novas ${brl(soma(f.itens.filter((x) => !x.antiga)))} · parcelas de compras anteriores ${brl(soma(f.itens.filter((x) => x.antiga)))}</li>`).join("")}<li>Outros gastos: <b>${brl(soma(sel.outros))}</b></li><li>Entradas: <b>${brl(te)}</b></li></ul>
+    ${sel.faturas.map((f) => { const nv = f.itens.filter((x) => !x.antiga), an = f.itens.filter((x) => x.antiga); return `<h2 style="font-size:18px;margin:28px 0 0;color:${f.status === "fechou" ? "#374151" : "#be123c"}">${esc(tituloFat(f))} · ${brl(soma(f.itens))}</h2>` + tabela("Compras novas", "Estabelecimento", nv, "#111827") + tabela("Parcelas de compras anteriores", "Estabelecimento", an, "#6b7280"); }).join("")}
     ${tabela(semanal ? "Outros gastos do mês (pix, débito, boleto…)" : "Outros gastos (pix, débito, boleto…)", "Estabelecimento", sel.outros, "#b45309", partes(sel.outros))}
     ${tabela("Entradas", "Motivo", sel.entradas, "#047857")}
-    <p style="font-size:12px;color:#9ca3af;margin-top:24px">Compras no cartão ficam na fatura em que caem: o que foi comprado depois do fechamento já aparece na próxima fatura. Parcelas aparecem na fatura de cada mês.${semanal ? " Para parar o envio de sábado, desligue em Ajustes › Resumo por e-mail." : ""}</p></div>`;
+    <p style="font-size:12px;color:#9ca3af;margin-top:24px">Compras no cartão ficam na fatura em que caem: o que foi comprado depois do fechamento já aparece na próxima fatura. Em cada fatura, “Compras novas” são as compras do período (incluindo a 1ª parcela de um parcelamento novo) e “Parcelas de compras anteriores” são parcelas de compras feitas em meses passados.${semanal ? " Para parar o envio de sábado, desligue em Ajustes › Resumo por e-mail." : ""}</p></div>`;
   const m = (v: number) => brl(v);
   const sec = (t: string, L: Linha[], extra = "") => { let o = `*${t}*\n`, used = 0; for (let i = 0; i < L.length; i++) { const x = L[i], l = `${dBR(x.data).slice(0, 5)} · ${x.nome} · ${m(x.valor)}\n`; if (used + l.length > 1200) { o += `… e mais ${L.length - i} (veja no app)\n`; break; } o += l; used += l.length; } if (!L.length) o += "Nada no período.\n"; return o + (extra ? `_${extra}_\n` : "") + `*Subtotal: ${m(soma(L))}*\n\n`; };
-  const topo = sel.faturas.map((f) => `• Fatura ${f.card.name || "cartão"} ${f.status === "fechou" ? "fechada" : "aberta"}: ${m(soma(f.itens))}`).concat([`• Outros gastos: ${m(soma(sel.outros))}`, `• Entradas: ${m(te)}`]).join("\n");
-  const texto = `*Finanças da casa · ${periodo}*\n${topo}\n\n` + sel.faturas.map((f) => sec(tituloFat(f), f.itens, partes(f.itens))).join("") + sec("Outros gastos (pix, débito, boleto)", sel.outros, partes(sel.outros)) + sec("Entradas", sel.entradas);
+  const topo = sel.faturas.map((f) => `• Fatura ${f.card.name || "cartão"} ${f.status === "fechou" ? "fechada" : "aberta"}: ${m(soma(f.itens))} (novas ${m(soma(f.itens.filter((x) => !x.antiga)))} · parcelas antigas ${m(soma(f.itens.filter((x) => x.antiga)))})`).concat([`• Outros gastos: ${m(soma(sel.outros))}`, `• Entradas: ${m(te)}`]).join("\n");
+  const texto = `*Finanças da casa · ${periodo}*\n${topo}\n\n` + sel.faturas.map((f) => `*${tituloFat(f)} · ${m(soma(f.itens))}*\n\n` + sec("Compras novas", f.itens.filter((x) => !x.antiga)) + sec("Parcelas de compras anteriores", f.itens.filter((x) => x.antiga))).join("") + sec("Outros gastos (pix, débito, boleto)", sel.outros, partes(sel.outros)) + sec("Entradas", sel.entradas);
   return { html, texto, tg, te };
 }
 
