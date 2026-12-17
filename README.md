@@ -32,4 +32,5 @@ Ao salvar uma nota (ou abastecimento), o app procura transações importadas da 
 Função `supabase/functions/resumo-email` + Brevo (plano grátis, 300 e-mails/dia).
 - Automático: todo sábado às 8h (Brasília), pelo `pg_cron`, com o mês atual. Liga e desliga em Ajustes › Resumo por e-mail.
 - Manual: em Ajustes › Resumo por e-mail › Enviar agora, escolhendo as datas.
+- WhatsApp (grátis, sem chave): "Enviar pelo WhatsApp" (período escolhido) e "Resumo do mês atual pelo WhatsApp" abrem o WhatsApp com o texto pronto; é só escolher o contato e enviar.
 - Configuração: criar conta grátis na Brevo, confirmar o e-mail remetente (Senders), gerar uma API key (SMTP & API) e salvar em Supabase › Edge Functions › Secrets como `BREVO_API_KEY` e `MAIL_FROM` (o e-mail remetente confirmado).
