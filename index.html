@@ -722,7 +722,7 @@ function editAcc(a){const isNew=!a;a=a?cl(a):{id:uid(),name:'',type:'Conta corre
   <label class="f"><span>Saldo atual (hoje)</span><input id="aB" inputmode="decimal" value="${isNew?'':fin(cur)}" placeholder="0,00"></label><p class="xs mu">Se o saldo do app estiver diferente do banco, é só corrigir aqui.</p>
   <div class="btns"><button class="btn pri" data-act="aSave" style="flex:1">Salvar</button>${isNew?'':'<button class="btn pk" data-act="aDel">Excluir</button>'}</div>`,root=>{root._act={
     aSave(){a.name=$('#aN').value.trim()||'Conta';a.type=$('#aT').value;a.color=$('#aC').value;const v=num($('#aB').value);const base=isNew?0:accBal(a.id,today())-(+S.acc[a.id].init||0);a.init=r2(v-base);Store.put('acc',a);closeSheet()},
-    aDel(){ask('Excluir esta conta? Os lançamentos continuam.',()=>{Store.del('acc',a.id);closeSheet()})}}})}
+    aDel(){const L=Object.values(S.tx).filter(t=>t.acc===a.id||(t.type==='xfer'&&(t.from===a.id||t.to===a.id)));ask(L.length?`Excluir esta conta e ${L.length===1?'o lançamento':'os '+L.length+' lançamentos'} dela (entradas, transferências e pagamentos)? Eles saem do saldo e dos totais.`:'Excluir esta conta?',async()=>{const as=cl(S.acc[a.id]||a);const u=await wipeTx(L.map(t=>t.id));Store.del('acc',a.id);closeSheet();toast('Conta excluída','Desfazer',()=>{Store.put('acc',as);u()})},'Excluir')}}})}
 function xferSheet(t){const a=accs();if(!t&&a.length<2){toast('Cadastre pelo menos duas contas');return}t=t?cl(t):{id:uid(),type:'xfer',from:a[0].id,to:a[1].id,amount:0,date:defDate(),who:me()};
   sheet(t.card?'Pagamento de fatura':S.tx[t.id]?'Transferência':'Nova transferência',`<div class="g2"><label class="f"><span>De</span><select id="xF">${accOpts(t.from)}</select></label>${t.card?'':`<label class="f"><span>Para</span><select id="xT">${accOpts(t.to)}</select></label>`}</div>
   <div class="g2"><label class="f"><span>Valor</span><input id="xV" inputmode="decimal" value="${fin(t.amount)}"></label><label class="f"><span>Data</span><input type="date" id="xD" value="${esc(t.date)}"></label></div>
@@ -813,7 +813,14 @@ function editPurchase(tx,opt){opt=opt||{};
 }
 function txMonths(t){if(!t)return[];const s=new Set([ym(t.date)]);for(const p of t.pays||[])for(let k=1;k<(p.n||1);k++)s.add(addM(ym(t.date),k));return[...s]}
 function saveTx(t,old){const ms=[...new Set([...txMonths(t),...txMonths(old)])];const before={};for(const m of ms)before[m]=spend(m);Store.put('tx',t);checkAlerts(before,ms)}
-function delTx(id){const o=S.tx[id];if(!o)return;const c=o.link&&S.tx[o.link];if(c&&c.linkedTo===id){const c2=cl(c);delete c2.linkedTo;Store.put('tx',c2)}Store.del('tx',id);toast('Lançamento excluído','Desfazer',()=>{Store.put('tx',o);if(c)Store.put('tx',c)})}
+// exclui de verdade: o lançamento some de saldo, gastos e faturas, e o que dependia dele é limpo junto (vínculos e abastecimento)
+function wipeTx(ids){return(async()=>{ids=new Set(ids.filter(id=>S.tx[id]));const snap={tx:[],fuel:[],fix:[],other:[]};
+  for(const id of ids)snap.tx.push(cl(S.tx[id]));
+  for(const t of Object.values(S.tx)){if(ids.has(t.id))continue;if(ids.has(t.link)||ids.has(t.linkedTo)){snap.fix.push(cl(t));const t2=cl(t);if(ids.has(t2.link))delete t2.link;if(ids.has(t2.linkedTo))delete t2.linkedTo;Store.put('tx',t2)}}
+  for(const f of Object.values(S.fuel))if(ids.has(f.tx)){snap.fuel.push(cl(f));Store.del('fuel',f.id)}
+  await Promise.all([...ids].map(id=>Store.del('tx',id)));
+  return()=>{snap.tx.forEach(t=>Store.put('tx',t));snap.fuel.forEach(f=>Store.put('fuel',f));snap.fix.forEach(t=>Store.put('tx',t))}})()}
+function delTx(id){if(!S.tx[id])return;return wipeTx([id]).then(undo=>toast('Lançamento excluído','Desfazer',undo))}
 function editIncome(tx){
   const t=tx?cl(tx):{id:uid(),type:'in',date:defDate(),desc:'',amount:0,who:me(),method:'transf'};
   if(!t.cat){const c=inCats()[0];t.cat=c.id;t.sub=c.subs[0].id}
@@ -1085,7 +1092,7 @@ function editFixed(f,preset){f=f?cl(f):{id:uid(),name:preset||'',cat:'mor',sub:'
     root._act={fcAdd(){const raw=$('#fcV').value.trim(),nm=$('#fcN').value.trim();let v=num(raw.replace(/^-/,''))||0;if(/^-/.test(raw))v=-v;if(!nm&&!v){$('#fcN').focus();return}comps.push({name:nm||(v<0?'Desconto':'Item '+(comps.length+1)),amount:r2(v)});$('#fcN').value='';$('#fcV').value='';upd();$('#fcN').focus()},
     fcDel(d){comps.splice(+d.i,1);upd()},
     fSave(){f.name=$('#fN').value.trim()||'Conta';[f.cat,f.sub]=$('#fC').value.split('|');f.day=parseInt($('#fD').value)||0;f.comps=comps;f.totalManual=manual!=null;f.amount=manual!=null?manual:sum();Store.put('fixed',f);closeSheet()},
-    fDel(){ask('Excluir esta conta fixa? Os lançamentos já feitos continuam.',()=>{Store.del('fixed',f.id);closeSheet()})}}})}
+    fDel(){const L=Object.values(S.tx).filter(t=>t.fixedId===f.id),tot=L.reduce((a,t)=>a+(+t.amount||0),0);ask(L.length?`Excluir esta conta fixa e ${L.length===1?'o lançamento feito':'os '+L.length+' lançamentos feitos'} com ela (${brl(tot)})? Eles saem do saldo e dos gastos.`:'Excluir esta conta fixa?',async()=>{const fs=cl(S.fixed[f.id]||f);const u=await wipeTx(L.map(t=>t.id));Store.del('fixed',f.id);closeSheet();toast('Conta fixa excluída','Desfazer',()=>{Store.put('fixed',fs);u()})},'Excluir')}}})}
 function launchFixed(f,tx){
   const prev=Object.values(S.tx).filter(t=>t.fixedId===f.id&&(!tx||t.id!==tx.id)).sort((a,b)=>b.date.localeCompare(a.date))[0];
   const[y,m]=month.split('-').map(Number);const day=Math.min(f.day||+today().slice(8),new Date(y,m,0).getDate());
@@ -1124,7 +1131,7 @@ function editGoal(o){o=o?cl(o):{id:uid(),name:'',why:'',metas:[]};
   sheet(S.goals[o.id]?'Editar objetivo':'Novo objetivo',`<label class="f"><span>Objetivo</span><input id="gN" value="${esc(o.name)}" placeholder="Ex.: Viagem de férias, Reserva de emergência"></label><label class="f"><span>Por que é importante (aparece no lembrete)</span><input id="gW" value="${esc(o.why)}"></label>
   <div class="btns"><button class="btn pri" data-act="gSave" style="flex:1">Salvar</button>${S.goals[o.id]?'<button class="btn pk" data-act="gDel">Excluir</button>':''}</div>`,root=>{root._act={
     gSave(){o.name=$('#gN').value.trim();if(!o.name){toast('Dê um nome ao objetivo');return}o.why=$('#gW').value.trim();Store.put('goals',o);closeSheet();if(!o.metas.length)setTimeout(()=>editMeta(o.id),80)},
-    gDel(){ask('Excluir este objetivo e suas metas?',()=>{Store.del('goals',o.id);closeSheet()})}}})}
+    gDel(){const mv=[];const walk=x=>{if(Array.isArray(x))x.forEach(walk);else if(x&&typeof x==='object'){if(x.mov&&S.mov[x.mov])mv.push(x.mov);Object.values(x).forEach(walk)}};walk(S.goals[o.id]);const M=[...new Set(mv)];ask(`Excluir este objetivo e suas metas?${M.length?` Os ${M.length} aportes feitos por ele nos investimentos também saem.`:''}`,()=>{const gs=cl(S.goals[o.id]),ms=M.map(id=>cl(S.mov[id]));M.forEach(id=>Store.del('mov',id));Store.del('goals',o.id);closeSheet();toast('Objetivo excluído','Desfazer',()=>{Store.put('goals',gs);ms.forEach(m=>Store.put('mov',m))})},'Excluir')}}})}
 function subForm(gid,mid,sid){const o=cl(S.goals[gid]),m=o.metas.find(x=>x.id===mid);m.subs=m.subs||[];const s=m.subs.find(x=>x.id===sid)||{id:uid(),name:'',target:0,due:'',done:false,rec:'',log:[]};const isNew=!sid;const linked=invIds(m).length;
   const logH=()=>(s.log||[]).length?`<div class="f"><span class="xs mu">Valores guardados</span>${s.log.slice().sort((a,b)=>b.d<a.d?-1:1).map(e=>`<div class="row sm" style="padding:6px 0;border-bottom:1px solid var(--ln)"><span class="grow">${esc(e.d.split('-').reverse().join('/'))}</span><span class="num">${brl(e.v)}</span><button class="ib" data-act="slDel" data-id="${e.id}" aria-label="Remover" style="min-height:0;width:28px;height:28px">×</button></div>`).join('')}</div>`:'';
   sheet(isNew?'Nova submeta':'Editar submeta',`<label class="f"><span>Submeta</span><input id="sN" value="${esc(s.name)}" placeholder="Ex.: Juntar R$ 1.000 por mês"></label>
@@ -1341,7 +1348,7 @@ const A={
   async cdFetch(){toast('Buscando CDI no Banco Central…');const ok=await fetchCdi(true);if(ok){ls.set('fcasa.cdiM',null);toast('CDI atualizado: '+String(cdi().v).replace('.',',')+'%')}else toast('Não consegui acessar o Banco Central daqui. Digite o valor manualmente.');render()},
   cdSave(){const v=$('#cdM').value.trim();ls.set('fcasa.cdiM',v?num(v):null);render();toast(v?'CDI manual salvo':'Voltando ao automático')},
   ipSave(){const v=$('#ipM').value.trim();ls.set('fcasa.ipcaM',v?num(v):null);render();toast(v?'IPCA manual salvo':'Voltando ao automático')},
-  impUndo(d){const G=imports().find(x=>x.k===d.k);if(!G)return;ask(`Apagar os ${G.ids.length} lançamentos desta importação?`,async()=>{await Promise.all(G.ids.map(id=>Store.del('tx',id)));render();toast(G.ids.length+' lançamentos apagados')},'Apagar')},
+  impUndo(d){const G=imports().find(x=>x.k===d.k);if(!G)return;ask(`Apagar os ${G.ids.length} lançamentos desta importação?`,async()=>{const u=await wipeTx(G.ids);render();toast(G.ids.length+' lançamentos apagados','Desfazer',u)},'Apagar')},
   resEdit(){resEdit()},
   async logout(){await sb.auth.signOut();location.reload()},
   kpiGo(d){if(d.v==='in'||d.v==='extrato'){fType=d.v==='in'?'in':'all';fWho='';q='';go('extrato')}else go(d.v)},
@@ -1447,16 +1454,19 @@ function resumoRows(de,ate){const G=[],I=[],ok=d=>d>=de&&d<=ate;
     if(t.type==='in'){if(ok(t.date))I.push({d:t.date,n:t.desc||'Entrada',v:+t.amount||0});continue}
     const ps=(t.pays&&t.pays.length)?t.pays:[{amount:t.amount,n:1}];
     for(const p of ps){const n=Math.max(1,+p.n||1),k0=t.parc&&t.parc.k?t.parc.k-1:0,nt=t.parc&&t.parc.n||n;
-      for(let k=0;k<n;k++){const v=p.parts&&p.parts.length===n?+p.parts[k]:(+p.amount||0)/n,d=k?addMD(t.date,k):t.date;if(!ok(d))continue;G.push({d,n:(t.desc||'Gasto')+(nt>1?` (${k0+k+1}/${nt})`:''),v:r2(v)})}}}
+      for(let k=0;k<n;k++){const v=p.parts&&p.parts.length===n?+p.parts[k]:(+p.amount||0)/n,d=k?addMD(t.date,k):t.date;if(!ok(d))continue;G.push({d,n:(t.desc||'Gasto')+(nt>1?` (${k0+k+1}/${nt})`:''),v:r2(v),p:nt>1})}}}
   const so=(a,b)=>a.d.localeCompare(b.d);return{G:G.sort(so),I:I.sort(so)}}
 function waSend(de,ate){const{G,I}=resumoRows(de,ate);const f=d=>d.slice(8)+'/'+d.slice(5,7),m=v=>(v<0?'-':'')+'R$ '+Math.abs(v).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.'),tg=G.reduce((a,x)=>a+x.v,0),ti=I.reduce((a,x)=>a+x.v,0);
-  const sec=(t,L,tot)=>{let out=`*${t}*\n`;let used=0;for(const x of L){const l=`${f(x.d)} · ${x.n} · ${m(x.v)}\n`;if(used+l.length>3000){out+=`… e mais ${L.length-L.indexOf(x)} (veja no app)\n`;break}out+=l;used+=l.length}if(!L.length)out+='Nada no período.\n';return out+`*Total: ${m(tot)}*\n`};
-  const txt=`*Finanças da casa · ${de.split('-').reverse().join('/')} a ${ate.split('-').reverse().join('/')}*\nEntradas ${m(ti)} · Gastos ${m(tg)} · Saldo ${m(ti-tg)}\n\n`+sec('Gastos',G,tg)+'\n'+sec('Entradas',I,ti);
+  const sec=(t,L,tot)=>{let out=`*${t}*\n`;let used=0;for(const x of L){const l=`${f(x.d)} · ${x.n} · ${m(x.v)}\n`;if(used+l.length>1800){out+=`… e mais ${L.length-L.indexOf(x)} (veja no app)\n`;break}out+=l;used+=l.length}if(!L.length)out+='Nada no período.\n';return out+`*Total: ${m(tot)}*\n`};
+  const txt=`*Finanças da casa · ${de.split('-').reverse().join('/')} a ${ate.split('-').reverse().join('/')}*\nEntradas ${m(ti)} · Gastos ${m(tg)} · Saldo ${m(ti-tg)}\n\n`+sec('Gastos à vista',G.filter(x=>!x.p),G.filter(x=>!x.p).reduce((a,x)=>a+x.v,0))+'\n'+sec('Parcelas',G.filter(x=>x.p),G.filter(x=>x.p).reduce((a,x)=>a+x.v,0))+`*Total de gastos: ${m(tg)}*\n\n`+sec('Entradas',I,ti);
   window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank')}
 /* ---------- compras de cartão excluído ---------- */
 function orphCards(){const by={};for(const t of Object.values(S.tx))for(const p of t.pays||[]){if(p.method!=='credito'||!p.card||S.cards[p.card])continue;const o=by[p.card]=by[p.card]||{id:p.card,n:0,txt:''};o.n++;if(o.txt.length<4000)o.txt+=' '+norm(t.desc+' '+(t.billName||''))}
   return Object.values(by).map(o=>{o.m=E().filter(e=>e.card===o.id&&e.m===month&&e.kind==='out').reduce((a,e)=>a+e.amount,0);o.bank=/nupay|nutag|nubank|\bnu\b/.test(o.txt)?'nubank':/\bc6\b/.test(o.txt)?'c6':'';return o})}
-function orphH(){const L=orphCards();if(!L.length)return'';return L.map(o=>`<div class="warn tap" data-act="orphFix" data-id="${esc(o.id)}" style="cursor:pointer">💳 ${o.n} compra${o.n>1?'s são':' é'} de um cartão${o.bank?' do '+(o.bank==='nubank'?'Nubank':'C6'):''} que foi excluído. ${o.m?`Somam ${brl(o.m)} nos gastos deste mês, mas não aparecem em nenhuma fatura.`:'Não aparecem em nenhuma fatura.'} <b>Resolver ›</b></div>`).join('')}
+function orphFixed(){return Object.values(S.tx).filter(t=>t.fixedId&&!S.fixed[t.fixedId])}
+function orphFixH(){const L=orphFixed();if(!L.length)return'';const tot=L.reduce((a,t)=>a+(+t.amount||0),0);return`<div class="warn tap" data-act="orphFixDel" style="cursor:pointer">🧾 ${L.length} lançamento${L.length>1?'s':''} de conta${L.length>1?'s':''} fixa${L.length>1?'s':''} que você excluiu (${esc([...new Set(L.map(t=>t.desc))].join(', '))}, ${brl(tot)}) ainda conta${L.length>1?'m':''} nos gastos. <b>Apagar ›</b></div>`}
+function orphH(){return orphFixH()+orphCardH()}
+function orphCardH(){const L=orphCards();if(!L.length)return'';return L.map(o=>`<div class="warn tap" data-act="orphFix" data-id="${esc(o.id)}" style="cursor:pointer">💳 ${o.n} compra${o.n>1?'s são':' é'} de um cartão${o.bank?' do '+(o.bank==='nubank'?'Nubank':'C6'):''} que foi excluído. ${o.m?`Somam ${brl(o.m)} nos gastos deste mês, mas não aparecem em nenhuma fatura.`:'Não aparecem em nenhuma fatura.'} <b>Resolver ›</b></div>`).join('')}
 function orphFix(id){const o=orphCards().find(x=>x.id===id);if(!o)return;sheet('Compras de cartão excluído',`<p class="sm mu" style="margin-top:0">${o.n} lançamento${o.n>1?'s':''} ainda apontam para um cartão${o.bank?' do '+(o.bank==='nubank'?'Nubank':'C6'):''} que foi excluído${o.m?` e somam ${brl(o.m)} nos gastos deste mês`:''}. O que você quer fazer?</p><div class="btns" style="flex-direction:column"><button class="btn pk" data-act="oDel">Apagar essas compras</button><button class="btn" data-act="oNew">Recriar o cartão e manter as compras</button></div>`,r2=>{r2._act={oDel(){cardWipe(id,true)},oNew(){orphNew(o)}}})}
 function orphNew(o){const id=o.id;const nu=o.bank==='nubank',c6=o.bank==='c6';editCard({id,name:nu?'Nubank':c6?'C6':'',style:o.bank||'',color:nu?'#820ad1':c6?'#3a3a3f':'#7b5cff',close:nu?17:14,due:nu?25:20,limit:0})}
 /* ---------- lançamentos repetidos entre importações ---------- */
@@ -1473,8 +1483,8 @@ function dupH(){const L=dupPairsM();if(!L.length)return'';return`<div class="war
 function dupSheet(){const L=dupPairsM();if(!L.length){toast('Nenhum repetido encontrado');closeSheet();return}const SR={print:'print',pdf:'PDF',csv:'CSV'};
   const row=(t,tag)=>`<div class="grow"><div class="t">${esc(t.desc)} <span class="xs mu">${esc(SR[t.src]||t.src)}${tag}</span></div><div class="d">${esc(dL(t.date))} · ${brl(Math.abs(+t.amount||0))}${/valor total/i.test(t.desc)?' <span class="neg">(valor total de compra parcelada)</span>':''}</div></div>`;
   sheet('Lançamentos repetidos',`<p class="sm mu" style="margin-top:0">Mesmo cartão, mesmo valor e data próxima, vindos de importações diferentes. Sugiro apagar o marcado em rosa: fica a versão mais completa (CSV/PDF, com a fatura certa).</p><div class="btns" style="margin-bottom:10px"><button class="btn pk" data-act="dupDelAll">${L.length>1?`Apagar os ${L.length} sugeridos`:'Apagar o sugerido'}</button></div>${L.map((p,i)=>`<div class="card" style="margin:0 0 8px"><div class="li" style="cursor:default;border-left:3px solid var(--pk);padding-left:8px">${row(p.del,' · sugerido apagar')}<button class="btn sm pk" data-act="dupDel" data-id="${esc(p.del.id)}">Apagar</button></div><div class="li" style="cursor:default;padding-left:11px">${row(p.keep,'')}<button class="btn sm gh" data-act="dupDel" data-id="${esc(p.keep.id)}">Apagar</button></div><button class="btn sm gh" data-act="dupIgn" data-a="${esc(p.del.id)}" data-b="${esc(p.keep.id)}" style="margin-top:6px">Não é repetido</button></div>`).join('')}`,root=>{
-    root._act={dupDel(d){const t=S.tx[d.id];if(!t)return;Store.del('tx',d.id);setTimeout(dupSheet,150)},dupIgn(d){const g=ls.get('fcasa.dupIgn',[]);g.push([d.a,d.b].sort().join('|'));ls.set('fcasa.dupIgn',g);ver++;setTimeout(dupSheet,50)},
-      dupDelAll(){ask(`Apagar os ${L.length} lançamentos sugeridos?`,async()=>{const snap=L.map(p=>cl(p.del));await Promise.all(L.map(p=>Store.del('tx',p.del.id)));closeSheet();toast(L.length+' repetidos apagados','Desfazer',()=>snap.forEach(t=>Store.put('tx',t)))},'Apagar')}}})}
+    root._act={async dupDel(d){if(!S.tx[d.id])return;await wipeTx([d.id]);setTimeout(dupSheet,150)},dupIgn(d){const g=ls.get('fcasa.dupIgn',[]);g.push([d.a,d.b].sort().join('|'));ls.set('fcasa.dupIgn',g);ver++;setTimeout(dupSheet,50)},
+      dupDelAll(){ask(`Apagar os ${L.length} lançamentos sugeridos?`,async()=>{const snap=L.map(p=>cl(p.del));const u=await wipeTx(L.map(p=>p.del.id));closeSheet();toast(L.length+' repetidos apagados','Desfazer',u)},'Apagar')}}})}
 /* ---------- abastecimentos ---------- */
 const FUELS=['Gasolina comum','Gasolina aditivada','Etanol','Diesel','GNV','Outro'];
 function cars(){return cfg().cars||[{id:'up',name:'VW UP'},{id:'prisma',name:'Prisma'}]}
@@ -1561,7 +1571,7 @@ function fuelSheet(f0){const isNew=!f0;const f=f0?cl(f0):{id:uid(),car:fuelCar||
         const near=(a,b)=>Math.abs(a-b)<=Math.max(.15,b*.01);if(L&&P){const lp=L*P;if(Sb?!near(lp,Sb):(T&&!near(lp,T)&&!near(lp-D,T)))w.push(`litros × preço dá ${brl(lp)}, confira os números`)}if(Sb&&T&&!near(Sb-D,T))w.push('subtotal menos desconto não bate com o total')
         apply(o,root);if(w.length)$('#fuS').innerHTML=`<span style="color:#ffd36b">Lido, mas confira: ${esc(w.join('; '))}.</span>`},
       fuTx(){A.tx({id:f.tx})},
-      fuDel(){ask('Excluir este abastecimento'+(S.tx[f.tx]&&S.tx[f.tx].src==='fuel'?' e o gasto dele no extrato':'')+'?',()=>{if(S.tx[f.tx]&&S.tx[f.tx].src==='fuel')delTx(f.tx);Store.del('fuel',f.id);closeSheet()})},
+      fuDel(){ask('Excluir este abastecimento'+(S.tx[f.tx]&&S.tx[f.tx].src==='fuel'?' e o gasto dele no extrato':'')+'?',async()=>{const fs=cl(f);let u=null;if(S.tx[f.tx]&&S.tx[f.tx].src==='fuel')u=await wipeTx([f.tx]);if(S.fuel[f.id])Store.del('fuel',f.id);closeSheet();toast('Abastecimento excluído','Desfazer',()=>{if(u)u();Store.put('fuel',fs)})})},
       fuSave(){read(root);if(!(f.liters>0)){toast('Informe os litros');return}if(!(f.total>0)){if(f.price>0)f.total=r2(f.liters*f.price);else{toast('Informe o total pago');return}}if(!(f.price>0))f.price=Math.round(f.total/f.liters*1000)/1000;
         if(!f.km){toast('Informe o km do hodômetro');return}
         const pk=prevKm();const go2=()=>saveFuel(f,isNew,hold);if(pk&&f.km<=pk){ask(`O km informado (${f.km}) é menor ou igual ao do abastecimento anterior (${pk}). Salvar assim mesmo?`,go2,'Salvar');return}go2()}};
@@ -1580,6 +1590,7 @@ function carsSheet(){const L=cl(cars());const body=()=>L.map((c,i)=>`<div class=
 Object.assign(A,{
   fuelNew(){fuelSheet()},fuelEdit(d){const f=S.fuel[d.id];if(f)fuelSheet(f)},fuelCar(d){fuelCar=d.v;render()},carsEdit(){carsSheet()},nFuel(){fuelSheet()},
   orphFix(d){orphFix(d.id)},
+  orphFixDel(){const L=orphFixed();if(!L.length)return;ask(`Apagar ${L.length===1?'o lançamento':'os '+L.length+' lançamentos'} das contas fixas excluídas? ${L.map(t=>esc(t.desc)+' '+brl(+t.amount||0)+' ('+dL(t.date)+')').join(', ')}`,async()=>{const u=await wipeTx(L.map(t=>t.id));toast(L.length+' lançamentos apagados','Desfazer',u)},'Apagar')},
   waNow(){const de=$('#mlDe').value,ate=$('#mlAte').value;if(!de||!ate||de>ate){$('#mlS').textContent='Confira as datas.';return}waSend(de,ate)},
   waMonth(){const t=today();waSend(t.slice(0,8)+'01',t)},
   mailWk(){const c=cl(cfg());c.mailWeekly=c.mailWeekly===false;Store.cfg(c);toast('Envio de sábado '+(c.mailWeekly?'ligado':'desligado'))},

@@ -57,3 +57,10 @@ drop policy if exists "notas membros apagam" on storage.objects;
 create policy "notas membros leem"   on storage.objects for select to authenticated using (bucket_id = 'notas' and public.is_member());
 create policy "notas membros enviam" on storage.objects for insert to authenticated with check (bucket_id = 'notas' and public.is_member());
 create policy "notas membros apagam" on storage.objects for delete to authenticated using (bucket_id = 'notas' and public.is_member());
+
+-- Resumo por e-mail (função resumo-email): a função lê com a service_role
+create table if not exists public.app_secrets (name text primary key, value text not null);
+alter table public.app_secrets enable row level security;
+revoke all on public.app_secrets from anon, authenticated;
+grant usage on schema public to service_role;
+grant select on public.docs, public.members, public.app_secrets to service_role;

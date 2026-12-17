@@ -25,7 +25,7 @@ const addM = (date: string, k: number) => {
 };
 const hojeBR = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
 
-type Linha = { data: string; nome: string; valor: number };
+type Linha = { data: string; nome: string; valor: number; parc?: boolean };
 
 function montar(txs: any[], de: string, ate: string) {
   const gastos: Linha[] = [], entradas: Linha[] = [];
@@ -45,7 +45,7 @@ function montar(txs: any[], de: string, ate: string) {
         const d = k ? addM(t.date, k) : t.date;
         if (!dentro(d)) continue;
         const nome = (t.desc || "Gasto") + (nt > 1 ? ` (${k0 + k + 1}/${nt})` : "");
-        gastos.push({ data: d, nome, valor: Math.round(v * 100) / 100 });
+        gastos.push({ data: d, nome, valor: Math.round(v * 100) / 100, parc: nt > 1 });
       }
     }
   }
@@ -100,9 +100,11 @@ Deno.serve(async (req) => {
       <h1 style="font-size:20px;margin:0 0 4px">Finanças da casa · ${auto ? "resumo do mês" : "resumo"}</h1>
       <p style="margin:0;color:#6b7280">${periodo}</p>
       <p style="font-size:15px;margin:16px 0 0">Entradas: <b>${brl(te)}</b> · Gastos: <b>${brl(tg)}</b> · Saldo: <b>${brl(te - tg)}</b></p>
-      ${tabela("Gastos", "Estabelecimento", gastos, "#be123c")}
+      ${tabela("Gastos do período (à vista)", "Estabelecimento", gastos.filter((x) => !x.parc), "#be123c")}
+      ${tabela("Parcelas de compras parceladas", "Estabelecimento (parcela)", gastos.filter((x) => x.parc), "#b45309")}
+      <p style="font-size:15px;margin:12px 0 0"><b>Total de gastos (à vista + parcelas): ${brl(tg)}</b></p>
       ${tabela("Entradas", "Motivo", entradas, "#047857")}
-      <p style="font-size:12px;color:#9ca3af;margin-top:24px">Compras parceladas aparecem no mês de cada parcela. ${auto ? "Para parar o envio de sábado, desligue em Ajustes › Resumo por e-mail." : ""}</p></div>`;
+      <p style="font-size:12px;color:#9ca3af;margin-top:24px">Compras parceladas aparecem no mês de cada parcela, separadas dos gastos à vista. ${auto ? "Para parar o envio de sábado, desligue em Ajustes › Resumo por e-mail." : ""}</p></div>`;
 
     const { data: mem } = await admin.from("members").select("email");
     const to = (mem || []).map((x: any) => ({ email: String(x.email) })).filter((x) => x.email.includes("@"));
