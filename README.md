@@ -23,3 +23,14 @@ Nenhuma senha fica no código. Para trocar a senha, use "Esqueci minha senha" na
 
 ## Notas x fatura do cartão
 Ao salvar uma nota (ou abastecimento), o app procura transações importadas da fatura com valor e data parecidos e pergunta "é esta?". Vinculadas, contam uma vez só. Se não achar, a compra fica marcada "sem vínculo com cartão" e o app avisa quando a fatura trouxer uma compra parecida.
+
+## Cartões: cancelado x excluído
+- **Cartão cancelado** (Cartões › Editar › Cartão cancelado): some das opções de novos lançamentos, e as compras e faturas antigas ficam.
+- **Excluir**: apaga o cartão e tudo o que veio dele (compras, parcelas, pagamentos de fatura), com Desfazer logo depois. Use para cartão cadastrado por engano.
+
+## Resumo por e-mail (custo zero)
+Função `supabase/functions/resumo-email` + Brevo (plano grátis, 300 e-mails/dia).
+- Automático: todo sábado às 8h (Brasília), pelo `pg_cron`, com o mês atual. Liga e desliga em Ajustes › Resumo por e-mail.
+- Manual: em Ajustes › Resumo por e-mail › Enviar agora, escolhendo as datas.
+- WhatsApp (grátis, sem chave): "Enviar pelo WhatsApp" (período escolhido) e "Resumo do mês atual pelo WhatsApp" abrem o WhatsApp com o texto pronto; é só escolher o contato e enviar.
+- Configuração: criar conta grátis na Brevo, confirmar o e-mail remetente (Senders), gerar uma API key (SMTP & API) e salvar em Supabase › Edge Functions › Secrets como `BREVO_API_KEY` e `MAIL_FROM` (o e-mail remetente confirmado).
