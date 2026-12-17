@@ -1,7 +1,9 @@
 // Resumo de entradas e gastos por e-mail (Brevo, plano grátis: 300 e-mails/dia).
 // Dois usos:
 //  1) Automático aos sábados: o pg_cron chama com o cabeçalho x-cron-secret e {"modo":"semanal"}.
-//     Envia o mês atual (dia 1 até hoje), se o envio automático estiver ligado nos Ajustes do app.
+//     Cartões: a fatura aberta de cada um (e a anterior, se fechou nesta semana, com o subtotal dela).
+//     Pix, débito, boleto e entradas: do dia 1 do mês até hoje. Só envia se estiver ligado nos Ajustes.
+//  {"so_texto":true} devolve o texto (para o WhatsApp) sem enviar e-mail.
 //  2) Manual: o app chama com o login do usuário e {"modo":"manual","de":"AAAA-MM-DD","ate":"AAAA-MM-DD"}.
 // Segredos (Supabase > Edge Functions > Secrets): BREVO_API_KEY e MAIL_FROM.
 // O segredo do agendamento fica na tabela app_secrets (RLS sem políticas: só o banco e a função leem).
@@ -26,42 +28,92 @@ const addM = (date: string, k: number) => {
 const hojeBR = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
 
 type Linha = { data: string; nome: string; valor: number; parc?: boolean };
+const ym = (d: string) => d.slice(0, 7);
+const addYM = (m: string, k: number) => addM(m + "-01", k).slice(0, 7);
+const p2 = (n: number) => String(n).padStart(2, "0");
+const closeDay = (c: any, cm: string) => (c.ov && c.ov[cm] && c.ov[cm].c) || c.close || 1;
+const dueDay = (c: any, cm: string) => (c.ov && c.ov[cm] && c.ov[cm].d) || c.due || 10;
+const billOf = (c: any, date: string) => (+date.slice(8, 10) >= closeDay(c, ym(date)) ? addYM(ym(date), 1) : ym(date));
+const closeDate = (c: any, cm: string) => `${cm}-${p2(closeDay(c, cm))}`;
+const dueDate = (c: any, cm: string) => { const cd = closeDay(c, cm), dd = dueDay(c, cm); return `${dd <= cd ? addYM(cm, 1) : cm}-${p2(dd)}`; };
+const minusDays = (d: string, n: number) => new Date(Date.parse(d + "T12:00:00Z") - n * 864e5).toISOString().slice(0, 10);
 
-function montar(txs: any[], de: string, ate: string) {
-  const gastos: Linha[] = [], entradas: Linha[] = [];
-  const dentro = (d: string) => d >= de && d <= ate;
+type Fatura = { card: any; cm: string; itens: Linha[] };
+
+// cartão: cada compra (e cada parcela) vai para a fatura dela; o resto (pix, débito, boleto...) vai por data
+function montar(txs: any[], cards: Record<string, any>) {
+  const fat: Record<string, Fatura> = {}, outros: Linha[] = [], entradas: Linha[] = [];
   for (const t of txs) {
     if (!t || t.type === "xfer" || t.linkedTo || !t.date) continue;
-    if (t.type === "in") {
-      if (dentro(t.date)) entradas.push({ data: t.date, nome: t.desc || "Entrada", valor: +t.amount || 0 });
-      continue;
-    }
+    if (t.type === "in") { entradas.push({ data: t.date, nome: t.desc || "Entrada", valor: +t.amount || 0 }); continue; }
     const pays = Array.isArray(t.pays) && t.pays.length ? t.pays : [{ amount: t.amount, n: 1 }];
     for (const p of pays) {
-      const n = Math.max(1, +p.n || 1);
-      const k0 = t.parc?.k ? t.parc.k - 1 : 0, nt = t.parc?.n || n;
+      const n = Math.max(1, +p.n || 1), k0 = t.parc?.k ? t.parc.k - 1 : 0, nt = t.parc?.n || n;
+      const c = p.method === "credito" && p.card ? cards[p.card] : null;
       for (let k = 0; k < n; k++) {
-        const v = Array.isArray(p.parts) && p.parts.length === n ? +p.parts[k] : (+p.amount || 0) / n;
-        const d = k ? addM(t.date, k) : t.date;
-        if (!dentro(d)) continue;
+        const v = Math.round((Array.isArray(p.parts) && p.parts.length === n ? +p.parts[k] : (+p.amount || 0) / n) * 100) / 100;
         const nome = (t.desc || "Gasto") + (nt > 1 ? ` (${k0 + k + 1}/${nt})` : "");
-        gastos.push({ data: d, nome, valor: Math.round(v * 100) / 100, parc: nt > 1 });
+        if (c) {
+          const cm = p.bill ? addYM(p.bill, k) : addYM(billOf(c, t.date), k);
+          const key = c.id + "|" + cm;
+          (fat[key] = fat[key] || { card: c, cm, itens: [] }).itens.push({ data: k ? addM(t.date, k) : t.date, nome, valor: v, parc: nt > 1 });
+        } else outros.push({ data: k ? addM(t.date, k) : t.date, nome, valor: v, parc: nt > 1 });
       }
     }
   }
-  gastos.sort((a, b) => a.data.localeCompare(b.data));
-  entradas.sort((a, b) => a.data.localeCompare(b.data));
-  return { gastos, entradas };
+  const so = (a: Linha, b: Linha) => a.data.localeCompare(b.data);
+  Object.values(fat).forEach((f) => f.itens.sort(so)); outros.sort(so); entradas.sort(so);
+  return { fat, outros, entradas };
 }
 
-function tabela(titulo: string, col2: string, L: Linha[], cor: string) {
-  const tot = L.reduce((a, x) => a + x.valor, 0);
+// escolhe o que entra no resumo
+function selecionar(m: ReturnType<typeof montar>, cards: Record<string, any>, de: string, ate: string, semanal: boolean) {
+  const dentro = (d: string) => d >= de && d <= ate;
+  let faturas: (Fatura & { status: string })[] = [];
+  if (semanal) {
+    // fatura aberta de cada cartão + a anterior, se fechou nesta semana (fica com o subtotal dela)
+    for (const c of Object.values(cards)) {
+      const aberta = billOf(c, ate), ant = addYM(aberta, -1);
+      if (closeDate(c, ant) >= minusDays(ate, 7)) { const f = m.fat[c.id + "|" + ant]; if (f) faturas.push({ ...f, status: "fechou" }); }
+      const f = m.fat[c.id + "|" + aberta]; if (f) faturas.push({ ...f, itens: f.itens.filter((x) => x.data <= ate || x.parc), status: "aberta" });
+    }
+  } else {
+    for (const f of Object.values(m.fat)) { const it = f.itens.filter((x) => dentro(x.data)); if (it.length) faturas.push({ ...f, itens: it, status: closeDate(f.card, f.cm) <= ate ? "fechou" : "aberta" }); }
+  }
+  faturas = faturas.sort((a, b) => (a.card.name || "").localeCompare(b.card.name || "") || a.cm.localeCompare(b.cm));
+  return { faturas, outros: m.outros.filter((x) => dentro(x.data)), entradas: m.entradas.filter((x) => dentro(x.data)) };
+}
+
+const soma = (L: Linha[]) => L.reduce((a, x) => a + x.valor, 0);
+const tituloFat = (f: Fatura & { status: string }) =>
+  `Fatura ${f.card.name || "cartão"} · ${f.status === "fechou" ? "fechou em" : "fecha em"} ${dBR(closeDate(f.card, f.cm))} · vence ${dBR(dueDate(f.card, f.cm))}`;
+
+function tabela(titulo: string, col2: string, L: Linha[], cor: string, rodape?: string) {
+  const tot = soma(L);
   const td = "padding:6px 8px;border-bottom:1px solid #e5e7eb;font-size:14px";
-  return `<h2 style="font-size:18px;margin:24px 0 8px;color:${cor}">${titulo}</h2>
+  return `<h2 style="font-size:17px;margin:24px 0 8px;color:${cor}">${esc(titulo)}</h2>
   <table style="border-collapse:collapse;width:100%;max-width:640px">
   <thead><tr style="background:#f3f4f6"><th style="${td};text-align:left">Data</th><th style="${td};text-align:left">${col2}</th><th style="${td};text-align:right">Valor</th></tr></thead>
   <tbody>${L.length ? L.map((x) => `<tr><td style="${td};white-space:nowrap">${dBR(x.data)}</td><td style="${td}">${esc(x.nome)}</td><td style="${td};text-align:right;white-space:nowrap">${brl(x.valor)}</td></tr>`).join("") : `<tr><td colspan="3" style="${td};color:#6b7280">Nada no período.</td></tr>`}</tbody>
-  <tfoot><tr><td colspan="2" style="${td};font-weight:bold">Total</td><td style="${td};text-align:right;font-weight:bold;white-space:nowrap">${brl(tot)}</td></tr></tfoot></table>`;
+  <tfoot>${rodape ? `<tr><td colspan="3" style="${td};color:#6b7280">${rodape}</td></tr>` : ""}<tr><td colspan="2" style="${td};font-weight:bold">Subtotal</td><td style="${td};text-align:right;font-weight:bold;white-space:nowrap">${brl(tot)}</td></tr></tfoot></table>`;
+}
+const partes = (L: Linha[]) => { const p = soma(L.filter((x) => x.parc)); return p ? `à vista ${brl(soma(L) - p)} · parcelas ${brl(p)}` : ""; };
+
+function gerar(sel: ReturnType<typeof selecionar>, periodo: string, semanal: boolean) {
+  const tg = sel.faturas.reduce((a, f) => a + soma(f.itens), 0) + soma(sel.outros), te = soma(sel.entradas);
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#111827">
+    <h1 style="font-size:20px;margin:0 0 4px">Finanças da casa · ${semanal ? "resumo da semana" : "resumo"}</h1>
+    <p style="margin:0;color:#6b7280">${periodo}</p>
+    <ul style="font-size:15px;margin:16px 0 0;padding-left:18px">${sel.faturas.map((f) => `<li>Fatura ${esc(f.card.name || "cartão")} ${f.status === "fechou" ? "fechada" : "aberta"} (vence ${dBR(dueDate(f.card, f.cm))}): <b>${brl(soma(f.itens))}</b></li>`).join("")}<li>Outros gastos: <b>${brl(soma(sel.outros))}</b></li><li>Entradas: <b>${brl(te)}</b></li></ul>
+    ${sel.faturas.map((f) => tabela(tituloFat(f), "Estabelecimento", f.itens, f.status === "fechou" ? "#6b7280" : "#be123c", partes(f.itens))).join("")}
+    ${tabela(semanal ? "Outros gastos do mês (pix, débito, boleto…)" : "Outros gastos (pix, débito, boleto…)", "Estabelecimento", sel.outros, "#b45309", partes(sel.outros))}
+    ${tabela("Entradas", "Motivo", sel.entradas, "#047857")}
+    <p style="font-size:12px;color:#9ca3af;margin-top:24px">Compras no cartão ficam na fatura em que caem: o que foi comprado depois do fechamento já aparece na próxima fatura. Parcelas aparecem na fatura de cada mês.${semanal ? " Para parar o envio de sábado, desligue em Ajustes › Resumo por e-mail." : ""}</p></div>`;
+  const m = (v: number) => brl(v);
+  const sec = (t: string, L: Linha[], extra = "") => { let o = `*${t}*\n`, used = 0; for (let i = 0; i < L.length; i++) { const x = L[i], l = `${dBR(x.data).slice(0, 5)} · ${x.nome} · ${m(x.valor)}\n`; if (used + l.length > 1200) { o += `… e mais ${L.length - i} (veja no app)\n`; break; } o += l; used += l.length; } if (!L.length) o += "Nada no período.\n"; return o + (extra ? `_${extra}_\n` : "") + `*Subtotal: ${m(soma(L))}*\n\n`; };
+  const topo = sel.faturas.map((f) => `• Fatura ${f.card.name || "cartão"} ${f.status === "fechou" ? "fechada" : "aberta"}: ${m(soma(f.itens))}`).concat([`• Outros gastos: ${m(soma(sel.outros))}`, `• Entradas: ${m(te)}`]).join("\n");
+  const texto = `*Finanças da casa · ${periodo}*\n${topo}\n\n` + sel.faturas.map((f) => sec(tituloFat(f), f.itens, partes(f.itens))).join("") + sec("Outros gastos (pix, débito, boleto)", sel.outros, partes(sel.outros)) + sec("Entradas", sel.entradas);
+  return { html, texto, tg, te };
 }
 
 Deno.serve(async (req) => {
@@ -69,17 +121,16 @@ Deno.serve(async (req) => {
   try {
     const url = Deno.env.get("SUPABASE_URL")!, service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const key = Deno.env.get("BREVO_API_KEY"), from = Deno.env.get("MAIL_FROM");
-    if (!key || !from) return json({ erro: "O envio de e-mail ainda não foi configurado (falta BREVO_API_KEY ou MAIL_FROM nos segredos do Supabase)." }, 503);
     const admin = createClient(url, service, { auth: { persistSession: false } });
     const body = await req.json().catch(() => ({}));
     let de: string, ate: string, auto = false;
 
-    if (body.modo === "semanal") {
+    const cron = body.modo === "semanal" && !!req.headers.get("x-cron-secret");
+    if (cron) {
       const { data: sec } = await admin.from("app_secrets").select("value").eq("name", "cron_resumo").maybeSingle();
       if (!sec?.value || req.headers.get("x-cron-secret") !== sec.value) return json({ erro: "não autorizado" }, 401);
       const { data: c } = await admin.from("docs").select("data").eq("col", "cfg").eq("id", "main").maybeSingle();
       if (c?.data?.mailWeekly === false) return json({ ok: true, pulado: "envio automático desligado" });
-      ate = hojeBR(); de = ate.slice(0, 8) + "01"; auto = true;
     } else {
       const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: u } = await admin.auth.getUser(jwt);
@@ -87,24 +138,23 @@ Deno.serve(async (req) => {
       if (!email) return json({ erro: "Entre no app para enviar." }, 401);
       const { data: m } = await admin.from("members").select("email");
       if (!(m || []).some((x: any) => String(x.email).toLowerCase() === email)) return json({ erro: "não autorizado" }, 403);
+    }
+    if (body.modo === "semanal") { ate = hojeBR(); de = ate.slice(0, 8) + "01"; auto = true; }
+    else {
       de = String(body.de || ""); ate = String(body.ate || "");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate) || de > ate) return json({ erro: "Datas inválidas." }, 400);
     }
 
-    const { data: rows, error } = await admin.from("docs").select("data").eq("col", "tx");
+    const { data: rows, error } = await admin.from("docs").select("col,data").in("col", ["tx", "cards"]);
     if (error) throw error;
-    const { gastos, entradas } = montar((rows || []).map((r: any) => r.data), de, ate);
-    const tg = gastos.reduce((a, x) => a + x.valor, 0), te = entradas.reduce((a, x) => a + x.valor, 0);
-    const periodo = `${dBR(de)} a ${dBR(ate)}`;
-    const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#111827">
-      <h1 style="font-size:20px;margin:0 0 4px">Finanças da casa · ${auto ? "resumo do mês" : "resumo"}</h1>
-      <p style="margin:0;color:#6b7280">${periodo}</p>
-      <p style="font-size:15px;margin:16px 0 0">Entradas: <b>${brl(te)}</b> · Gastos: <b>${brl(tg)}</b> · Saldo: <b>${brl(te - tg)}</b></p>
-      ${tabela("Gastos do período (à vista)", "Estabelecimento", gastos.filter((x) => !x.parc), "#be123c")}
-      ${tabela("Parcelas de compras parceladas", "Estabelecimento (parcela)", gastos.filter((x) => x.parc), "#b45309")}
-      <p style="font-size:15px;margin:12px 0 0"><b>Total de gastos (à vista + parcelas): ${brl(tg)}</b></p>
-      ${tabela("Entradas", "Motivo", entradas, "#047857")}
-      <p style="font-size:12px;color:#9ca3af;margin-top:24px">Compras parceladas aparecem no mês de cada parcela, separadas dos gastos à vista. ${auto ? "Para parar o envio de sábado, desligue em Ajustes › Resumo por e-mail." : ""}</p></div>`;
+    const cards: Record<string, any> = {};
+    for (const r of rows || []) if (r.col === "cards" && r.data?.id) cards[r.data.id] = r.data;
+    const m = montar((rows || []).filter((r: any) => r.col === "tx").map((r: any) => r.data), cards);
+    const sel = selecionar(m, cards, de, ate, auto);
+    const periodo = auto ? `semana até ${dBR(ate)} (mês desde ${dBR(de)})` : `${dBR(de)} a ${dBR(ate)}`;
+    const { html, texto } = gerar(sel, periodo, auto);
+    if (body.so_texto) return json({ ok: true, texto });
+    if (!key || !from) return json({ erro: "O envio de e-mail ainda não foi configurado (falta BREVO_API_KEY ou MAIL_FROM nos segredos do Supabase)." }, 503);
 
     const { data: mem } = await admin.from("members").select("email");
     const to = (mem || []).map((x: any) => ({ email: String(x.email) })).filter((x) => x.email.includes("@"));
@@ -112,10 +162,10 @@ Deno.serve(async (req) => {
     const r = await fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
       headers: { "api-key": key, "Content-Type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ sender: { name: "Finanças da casa", email: from }, to, subject: `Resumo financeiro · ${periodo}`, htmlContent: html }),
+      body: JSON.stringify({ sender: { name: "Finanças da casa", email: from }, to, subject: `Resumo financeiro · ${auto ? "semana até " + dBR(ate) : periodo}`, htmlContent: html }),
     });
     if (!r.ok) return json({ erro: "O serviço de e-mail recusou: " + (await r.text()).slice(0, 300) }, 502);
-    return json({ ok: true, enviados: to.length, gastos: gastos.length, entradas: entradas.length });
+    return json({ ok: true, enviados: to.length });
   } catch (e) {
     return json({ erro: String((e as Error)?.message || e) }, 500);
   }
