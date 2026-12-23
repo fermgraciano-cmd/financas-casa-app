@@ -15,7 +15,11 @@ App web (um único `index.html`) para as finanças da casa, com login e dados no
 5. Copie a URL e a anon key de **Project Settings › API** para o `config.js`.
 
 ## Senhas
-Nenhuma senha fica no código. Para trocar a senha, use "Esqueci minha senha" na tela de entrada: o app manda um link para o e-mail e abre a tela de nova senha.
+Nenhuma senha fica no código.
+- **Mais › Ajustes › Senhas**: troca a própria senha ou a da outra pessoa da casa. Nos dois casos o app pede a senha de quem está logado.
+- **"Esqueci minha senha"**, na tela de entrada: o app manda um link para o e-mail e abre a tela de nova senha.
+
+A senha da outra pessoa é trocada pela função `supabase/functions/trocar-senha`, porque isso exige a service_role, que nunca vai para o navegador. A função só aceita quem está em `members`, confere a senha de quem pediu e sempre age sobre o outro e-mail da tabela. Publique com a verificação de JWT ligada.
 
 ## Onde fica cada coisa
 As telas de **Mais** saem da constante `GROUPS` no `index.html`, agrupadas por assunto. Tela nova: crie `V.rota` e acrescente uma linha no grupo dela.
