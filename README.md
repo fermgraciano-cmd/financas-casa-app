@@ -17,6 +17,14 @@ App web (um único `index.html`) para as finanças da casa, com login e dados no
 ## Senhas
 Nenhuma senha fica no código. Para trocar a senha, use "Esqueci minha senha" na tela de entrada: o app manda um link para o e-mail e abre a tela de nova senha.
 
+## Onde fica cada coisa
+As telas de **Mais** saem da constante `GROUPS` no `index.html`, agrupadas por assunto. Tela nova: crie `V.rota` e acrescente uma linha no grupo dela.
+- **Dinheiro**: Contas; Cartões (importar fatura, com o histórico das importações).
+- **Contas da casa**: Contas fixas (foto ou PDF de cada conta); Calendário.
+- **Compras e carro**: Abastecimentos.
+- **Planejar**: Planejamento (limites e alertas); Metas (IPCA); Investimentos (CDI).
+- **App**: Enviar resumo; Ajustes.
+
 ## Abastecimentos
 - Em **Mais › Abastecimentos** (ou no botão +), lance o abastecimento pelo print do posto do mesmo jeito das notas e faturas (prompt + print no ChatGPT ou Claude, cola a resposta, sem custo) ou à mão. O app pede km, carro e se completou o tanque.
 - Consumo pelo método tanque cheio a tanque cheio: abastecimento parcial não fecha o ciclo, mas os litros dele entram no próximo tanque cheio.
@@ -30,7 +38,7 @@ Ao salvar uma nota (ou abastecimento), o app procura transações importadas da 
 
 ## Resumo por e-mail (custo zero)
 Função `supabase/functions/resumo-email` + Brevo (plano grátis, 300 e-mails/dia).
-- Automático: todo sábado às 8h (Brasília), pelo `pg_cron`, com o mês atual. Liga e desliga em Ajustes › Resumo por e-mail.
-- Manual: em Ajustes › Resumo por e-mail › Enviar agora, escolhendo as datas.
+- Automático: todo sábado às 8h (Brasília), pelo `pg_cron`, com o mês atual. Liga e desliga em Mais › Enviar resumo.
+- Manual: em Mais › Enviar resumo › Enviar agora, escolhendo as datas.
 - WhatsApp (grátis, sem chave): "Enviar pelo WhatsApp" (período escolhido) e "Resumo do mês atual pelo WhatsApp" abrem o WhatsApp com o texto pronto; é só escolher o contato e enviar.
 - Configuração: criar conta grátis na Brevo, confirmar o e-mail remetente (Senders), gerar uma API key (SMTP & API) e salvar em Supabase › Edge Functions › Secrets como `BREVO_API_KEY` e `MAIL_FROM` (o e-mail remetente confirmado).
