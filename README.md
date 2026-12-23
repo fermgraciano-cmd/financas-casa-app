@@ -29,6 +29,12 @@ As telas de **Mais** saem da constante `GROUPS` no `index.html`, agrupadas por a
 - Em **Mais › Abastecimentos** (ou no botão +), lance o abastecimento pelo print do posto do mesmo jeito das notas e faturas (prompt + print no ChatGPT ou Claude, cola a resposta, sem custo) ou à mão. O app pede km, carro e se completou o tanque.
 - Consumo pelo método tanque cheio a tanque cheio: abastecimento parcial não fecha o ciclo, mas os litros dele entram no próximo tanque cheio.
 
+## Compras: lista, preços pagos e "comprando"
+Em **Mais › Compras**. Usa as coleções `prod` (nomes e produtos juntados) e `shop` (lista, um documento por item) da tabela `docs`, sem mudar o banco.
+- **Preços pagos**: cada item de nota vira histórico do produto, por local, com preço por kg, litro ou unidade. O prompt da nota pede peso e tamanho da embalagem; em notas antigas o app lê o tamanho pelo nome ("500ml", "5kg", "(2x)"). Dá para corrigir a medida, renomear e juntar produtos.
+- **Lista**: compartilhada, com sugestões do que está na hora de repor, dos mais comprados e de itens comuns de mercado.
+- **Comprando**: digite o preço de cada item para ver a soma e a comparação com o histórico. Sem internet, a lista fica no aparelho e é enviada quando o sinal volta.
+
 ## Notas x fatura do cartão
 Ao salvar uma nota (ou abastecimento), o app procura transações importadas da fatura com valor e data parecidos e pergunta "é esta?". Vinculadas, contam uma vez só. Se não achar, a compra fica marcada "sem vínculo com cartão" e o app avisa quando a fatura trouxer uma compra parecida.
 

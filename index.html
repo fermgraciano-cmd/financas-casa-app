@@ -274,16 +274,16 @@ function defCfg(){
 }
 
 /* ---------- estado e armazenamento (troca fácil por Supabase depois) ---------- */
-const COLS=['tx','cards','fixed','goals','inv','mov','acc','fuel'];
-const S={tx:{},cards:{},fixed:{},goals:{},inv:{},mov:{},acc:{},fuel:{},cfg:null};
+const COLS=['tx','cards','fixed','goals','inv','mov','acc','fuel','prod','shop'];
+const S={tx:{},cards:{},fixed:{},goals:{},inv:{},mov:{},acc:{},fuel:{},prod:{},shop:{},cfg:null};
 const LK='fcasa.v1';
 let mode='loading',db=null,ver=0,DEF=defCfg(),reminded=false,loadedSet=new Set();
 const cfg=()=>S.cfg||DEF;
 function saveLocal(){if(mode==='local'){const o={};for(const c of COLS)o[c]=S[c];o.cfg=S.cfg;ls.set(LK,o)}}
 function clean(o){return JSON.parse(JSON.stringify(o))}
 const Store={
-  async put(col,o){o=clean(o);S[col][o.id]=o;ver++;saveLocal();sched();if(sb&&mode==='db'){const{error}=await sb.from('docs').upsert({col,id:o.id,data:o,updated_by:sbUser&&sbUser.email});if(error)fail(error)}},
-  async del(col,id){delete S[col][id];ver++;saveLocal();sched();if(sb&&mode==='db'){const{error}=await sb.from('docs').delete().eq('col',col).eq('id',id);if(error)fail(error)}},
+  async put(col,o){o=clean(o);S[col][o.id]=o;ver++;saveLocal();sched();if(sb&&mode==='db'){const{error}=await sb.from('docs').upsert({col,id:o.id,data:o,updated_by:sbUser&&sbUser.email});if(col==='shop'){error?outAdd(o.id,o):outDrop(o.id)}else if(error)fail(error)}},
+  async del(col,id){delete S[col][id];ver++;saveLocal();sched();if(sb&&mode==='db'){const{error}=await sb.from('docs').delete().eq('col',col).eq('id',id);if(col==='shop'){error?outAdd(id,null):outDrop(id)}else if(error)fail(error)}},
   async cfg(c){S.cfg=clean(c);ver++;saveLocal();sched();if(sb&&mode==='db'){const{error}=await sb.from('docs').upsert({col:'cfg',id:'main',data:S.cfg,updated_by:sbUser&&sbUser.email});if(error)fail(error)}}
 };
 function fail(e){console.error(e);toast('Não consegui salvar na nuvem: '+(e&&e.message||e))}
@@ -297,7 +297,7 @@ function applyDoc(r){if(!r)return;if(r.col==='cfg'){S.cfg=cl(r.data);return}if(!
 async function goDb(){
   mode='db';for(const c of COLS)S[c]={};S.cfg=null;ver++;setSync();
   let from=0;const step=1000;for(;;){const{data,error}=await sb.from('docs').select('col,id,data').range(from,from+step-1);if(error){console.error(error);$('#syncTxt').textContent='erro ao ler a nuvem';break}data.forEach(applyDoc);if(data.length<step)break;from+=step}
-  COLS.forEach(c=>loadedSet.add(c));loadedSet.add('cfg');ver++;setSync();sched();remind();
+  outApply();outFlush();COLS.forEach(c=>loadedSet.add(c));loadedSet.add('cfg');ver++;setSync();sched();remind();
   if(rt)sb.removeChannel(rt);
   rt=sb.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{if(p.eventType==='DELETE'){const o=p.old||{};if(o.col&&S[o.col])delete S[o.col][o.id]}else applyDoc(p.new);ver++;sched()}).subscribe();
 }
@@ -631,7 +631,7 @@ V.analise=()=>{
 const GROUPS=[
   ['Dinheiro',[['contas','Contas','saldos e transferências'],['cartoes','Cartões','faturas, importar fatura e vencimentos']]],
   ['Contas da casa',[['fixas','Contas fixas','aluguel, condomínio, luz… com a foto de cada uma'],['calendario','Calendário','o que vence e o que foi lançado em cada dia']]],
-  ['Compras e carro',[['carro','Abastecimentos','consumo dos carros e preço por posto']]],
+  ['Compras e carro',[['compras','Compras','lista, preços pagos e comparação'],['carro','Abastecimentos','consumo dos carros e preço por posto']]],
   ['Planejar',[['planejamento','Planejamento','renda, limites por categoria e alertas'],['metas','Metas','objetivos, submetas e inflação'],['investimentos','Investimentos','aportes, rendimentos e CDI']]],
   ['App',[['resumo','Enviar resumo','por e-mail ou WhatsApp'],['ajustes','Ajustes','pessoas, categorias, backup']]]
 ];
@@ -764,7 +764,7 @@ function render(){
   if(mode==='loading')return;
   const ae=document.activeElement,id=ae&&ae.id,pos=id&&ae.selectionStart;
   $('#view').innerHTML=crumbH()+(V[route]||V.inicio)();{const o=$('.crumb .on');if(o)o.parentNode.scrollLeft=o.offsetLeft-90}
-  if(id&&document.getElementById(id)&&id==='q'){const el=$('#q');el.focus();try{el.setSelectionRange(pos,pos)}catch(e){}}
+  if(id&&document.getElementById(id)&&['q','shQ','prQ'].includes(id)){const el=$('#'+id);el.focus();try{el.setSelectionRange(pos,pos)}catch(e){}}
 }
 function go(r){if(!V[r])r='inicio';route=r;if(location.hash!=='#'+r)history.pushState(null,'','#'+r);window.scrollTo(0,0);render()}
 
@@ -806,7 +806,7 @@ function editPurchase(tx,opt){opt=opt||{};
     const reI=()=>{root.querySelector('#eItems').innerHTML=itemsH();upd()},reP=()=>{root.querySelector('#ePays').innerHTML=paysH();upd()};
     upd();
     root.oninput=e=>{const el=e.target,f=el.dataset.f;
-      if(el.dataset.it!=null){const it=t.items[+el.dataset.it];if(f==='name')it.name=el.value;if(f==='amount'){it.amount=num(el.value);upd()}}
+      if(el.dataset.it!=null){const it=t.items[+el.dataset.it];if(f==='name'){it.name=el.value;delete it.pn;delete it.ct;delete it.cu}if(f==='amount'){it.amount=num(el.value);upd()}}
       if(el.dataset.pi!=null&&f==='amount'){t.pays[+el.dataset.pi].amount=num(el.value);upd()}};
     root.onchange=e=>{const el=e.target,f=el.dataset.f;
       if(el.id==='rcF'&&el.files[0]){uploadRcpt(el.files[0],t,()=>{$('#rcL').innerHTML=rcptH(t)});el.value='';return}
@@ -859,7 +859,8 @@ function editIncome(tx){
 
 /* ---------- nota fiscal (JSON do ChatGPT ou Claude) ---------- */
 function promptText(ai){
-  const extra=ai==='claude'?`10. Não crie artefato, arquivo nem documento: responda direto no chat, com o JSON dentro de um único bloco de código json, sem explicações.`:`10. Não use Canvas nem gere arquivo: responda direto no chat, com o JSON dentro de um único bloco de código json, sem explicações.`;
+  const extra=ai==='claude'?`15. Não crie artefato, arquivo nem documento: responda direto no chat, com o JSON dentro de um único bloco de código json, sem explicações.`:`15. Não use Canvas nem gere arquivo: responda direto no chat, com o JSON dentro de um único bloco de código json, sem explicações.`;
+  const known=Object.values(prods()).sort((a,b)=>b.n-a.n).slice(0,150).map(p=>p.name);
   const cats=outCats().map(c=>`- ${c.name}: ${c.subs.map(s=>s.name).join(' | ')}`).join('\n');
   return`Você é um leitor de notas fiscais brasileiras (NFC-e, cupom fiscal, nota de supermercado, posto, farmácia, restaurante etc.).
 Vou enviar a FOTO de uma nota. Leia todos os itens e responda APENAS com um bloco JSON válido, sem nenhum texto antes ou depois, exatamente neste formato:
@@ -880,7 +881,11 @@ Vou enviar a FOTO de uma nota. Leia todos os itens e responda APENAS com um bloc
     {
       "descricao": "Nome do produto por extenso",
       "descricao_original": "TEXTO COMO ESTÁ NA NOTA",
+      "produto": "Nome do produto com marca, sem tamanho",
       "quantidade": 1,
+      "unidade": "un | kg",
+      "conteudo": 0,
+      "conteudo_unidade": "g | kg | ml | l | un",
       "valor_unitario": 0.00,
       "valor_total": 0.00,
       "categoria": "Categoria exata da lista",
@@ -902,6 +907,9 @@ Regras:
 9. Se eu enviar mais de uma nota, responda um JSON para cada nota, um embaixo do outro.
 10. PARCELAMENTO: se a nota ou o comprovante do cartão mostrar compra parcelada (ex.: "CREDITO PARCELADO", "3 parcelas", "1a parcela 100,01 / demais 99,99"), coloque o número em "parcelas" e o valor EXATO de cada parcela, na ordem, em "valores_parcelas" (ex.: [100.01, 99.99, 99.99]). A soma deve dar o "total". À vista: "parcelas": 1 e "valores_parcelas": [].
 11. "nome_na_fatura": o nome que deve aparecer na fatura do cartão, se o comprovante mostrar (geralmente o nome fantasia da loja no comprovante da maquininha, ex.: "HS SHOP ELDORADO", diferente da razão social). Se não aparecer, deixe "".
+12. "estabelecimento": prefira o nome fantasia, como as pessoas conhecem a loja (ex.: "Assaí", "Carrefour"), e não a razão social.
+13. MEDIDAS, para comparar preços: "quantidade" é quantas embalagens ou unidades foram compradas, com "unidade": "un". Se o produto foi pesado (ex.: 1,234 KG x 5,99), "quantidade" é o peso (1.234) e "unidade" é "kg", com "conteudo": 0. Em "conteudo" e "conteudo_unidade" coloque o que vem em CADA embalagem (ex.: "LEITE 1L" = 1 e "l"; "DET YPE 500ML" = 500 e "ml"; papel higiênico com 12 rolos = 12 e "un"; fardo de 12 latas de 350 ml = 4200 e "ml"). Se a nota não mostrar o tamanho, use 0.
+14. "produto": o nome com a marca, sem tamanho nem quantidade (ex.: "Detergente líquido Ypê").${known.length?' Se for um destes produtos já cadastrados, use EXATAMENTE o mesmo nome: '+known.join('; ')+'.':''}
 ${extra}
 
 Categorias disponíveis (Categoria: subcategorias):
@@ -926,8 +934,9 @@ function noteToTx(n){
   const warn=[];if(n._err)return{err:'JSON inválido: '+n._err};
   if(!Array.isArray(n.itens)||!n.itens.length)return{err:'O JSON não tem a lista "itens".'};
   if(n.formato&&n.formato!=='nota-casa-v1')warn.push('Formato diferente do esperado ('+n.formato+'). Confira os dados.');
-  let items=n.itens.map(i=>{const name=String(i.descricao||i.descricao_original||'Item').trim();const amount=r2(num(i.valor_total!=null?i.valor_total:num(i.valor_unitario)*(num(i.quantidade)||1)));const m=matchCat(i.categoria,i.subcategoria,name+' '+(i.descricao_original||''),'out');const q=num(i.quantidade);
-    return{name:q>1&&!/\d+\s*x/i.test(name)?name+' ('+String(q).replace('.',',')+'x)':name,amount,cat:m.c,sub:m.s,low:/baixa/i.test(i.confianca||'')?1:0}});
+  let items=n.itens.map(i=>{const name=String(i.descricao||i.descricao_original||'Item').trim();const amount=r2(num(i.valor_total!=null?i.valor_total:num(i.valor_unitario)*(num(i.quantidade)||1)));const m=matchCat(i.categoria,i.subcategoria,name+' '+(i.descricao_original||''),'out');const q=num(i.quantidade),ct=toBase(i.conteudo||0,i.conteudo_unidade||'');const kg=/^\s*(kg|quilo)/i.test(i.unidade||'')&&!(ct&&Number.isInteger(q));
+    const o={name:kg&&q>0?name+' ('+qf(q)+' kg)':q>1&&!/\d+\s*x/i.test(name)?name+' ('+String(q).replace('.',',')+'x)':name,amount,cat:m.c,sub:m.s,low:/baixa/i.test(i.confianca||'')?1:0};
+    if(q>0)o.q=q;if(kg)o.u='kg';else if(ct){o.ct=ct.ct;o.cu=ct.cu}if(i.produto)o.pn=String(i.produto).trim();return o});
   const sum=r2(items.reduce((a,i)=>a+i.amount,0)),desc=num(n.desconto_total),total=num(n.total)||r2(sum-desc);
   if(desc>0&&sum>0){const f=(sum-desc)/sum;items.forEach(i=>i.amount=r2(i.amount*f));warn.push(`Desconto de ${brl(desc)} distribuído entre os itens.`)}
   const s2=r2(items.reduce((a,i)=>a+i.amount,0));
@@ -1277,7 +1286,7 @@ Regras:
 8. ${ai==='claude'?'Não crie artefato nem arquivo: responda direto no chat, num único bloco de código json.':'Não use Canvas nem gere arquivo: responda direto no chat, num único bloco de código json.'}`;
 }
 function matchInv(name){const n=norm(name);return Object.values(S.inv).find(i=>norm(i.name)===n)||Object.values(S.inv).find(i=>norm(i.name).includes(n.trim())||n.includes(norm(i.name).trim()))}
-function imports(){const g={};for(const t of Object.values(S.tx)){if(!t.src)continue;const k=t.imp||(t.src+'@'+Math.floor((t.ts||0)/180000));(g[k]=g[k]||{k,src:t.src,ts:0,ids:[],tot:0,card:''}).ids.push(t.id);const G=g[k];if((t.pays||[]).some(p=>p.card))G.cc=1;G.ts=Math.max(G.ts,t.ts||0);G.tot+=t.type==='in'?0:(+t.amount||0);const pc=t.pays&&t.pays[0]&&t.pays[0].card;if(pc&&S.cards[pc])G.card=S.cards[pc].name}return Object.values(g).sort((a,b)=>b.ts-a.ts)}
+function imports(){const g={};for(const t of Object.values(S.tx)){if(!t.src||t.src==='compra')continue;const k=t.imp||(t.src+'@'+Math.floor((t.ts||0)/180000));(g[k]=g[k]||{k,src:t.src,ts:0,ids:[],tot:0,card:''}).ids.push(t.id);const G=g[k];if((t.pays||[]).some(p=>p.card))G.cc=1;G.ts=Math.max(G.ts,t.ts||0);G.tot+=t.type==='in'?0:(+t.amount||0);const pc=t.pays&&t.pays[0]&&t.pays[0].card;if(pc&&S.cards[pc])G.card=S.cards[pc].name}return Object.values(g).sort((a,b)=>b.ts-a.ts)}
 const SRCN={print:'Fatura por print',pdf:'PDF',csv:'CSV',nota:'Nota fiscal'};
 // card=true: faturas; false: extratos e notas (abastecimento se desfaz na tela dele)
 function impsH(card){const L=imports().filter(G=>G.src!=='fuel'&&(G.src!=='nota'&&(G.src==='print'||!!G.cc))===card).slice(0,8);if(!L.length)return'';return`<div class="card"><h3>Importações recentes</h3><p class="sm mu">Se uma importação saiu errada, desfaça e importe de novo.</p><div class="list">${L.map(G=>{const d=new Date(G.ts);return`<div class="li"><div class="grow"><div class="t">${esc(SRCN[G.src]||G.src)} · ${G.ids.length} lançamentos</div><div class="d">${G.ts?esc(d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})):''} · ${brl(G.tot)}${G.card?' · '+esc(G.card):' · sem cartão'}</div></div><button class="btn sm pk" data-act="impUndo" data-k="${esc(G.k)}">Desfazer</button></div>`}).join('')}</div></div>`}
@@ -1429,7 +1438,7 @@ const A={
   catEdit(d){editCat(d.id)},kwOpen:kwSheet,
   zerar(){let sc='mes',mm=month;
     const mIds=()=>{const ids=new Set();for(const e of E())if(e.k===0&&e.m===mm)ids.add(e.t.id);for(const t of Object.values(S.tx))if(t.type!=='out'&&ym(t.date)===mm)ids.add(t.id);return[...ids]};
-    const info=()=>sc==='mes'?`Serão apagados <b>${mIds().length} lançamentos</b> de ${esc(mL(mm).toLowerCase())} (gastos, entradas, contas fixas lançadas e pagamentos de fatura). Compras parceladas que começam nesse mês saem inteiras. Cartões, metas, investimentos e contas ficam.`:`Serão apagados <b>todos</b> os lançamentos, cartões, contas fixas, metas, investimentos e contas (${COLS.reduce((a,c)=>a+Object.keys(S[c]).length,0)} registros), para os dois. Categorias, palavras-chave e nomes ficam.`;
+    const info=()=>sc==='mes'?`Serão apagados <b>${mIds().length} lançamentos</b> de ${esc(mL(mm).toLowerCase())} (gastos, entradas, contas fixas lançadas e pagamentos de fatura). Compras parceladas que começam nesse mês saem inteiras. Cartões, metas, investimentos e contas ficam.`:`Serão apagados <b>todos</b> os lançamentos, cartões, contas fixas, metas, investimentos, contas e lista de compras (${COLS.reduce((a,c)=>a+Object.keys(S[c]).length,0)} registros), para os dois. Categorias, palavras-chave e nomes ficam.`;
     sheet('Zerar dados',`<div class="chips" style="margin-bottom:10px"><button class="chip on" data-act="zSc" data-v="mes">Um mês</button><button class="chip" data-act="zSc" data-v="tudo">Tudo</button></div>
     <label class="f" id="zMf"><span>Mês</span><input type="month" id="zM" value="${mm}"></label>
     <div class="warn" id="zI">${info()}</div>
@@ -1534,6 +1543,155 @@ function dupSheet(){const L=dupPairsM();if(!L.length){toast('Nenhum repetido enc
   sheet('Lançamentos repetidos',`<p class="sm mu" style="margin-top:0">Mesmo cartão, mesmo valor e data próxima, vindos de importações diferentes. Sugiro apagar o marcado em rosa: fica a versão mais completa (CSV/PDF, com a fatura certa).</p><div class="btns" style="margin-bottom:10px"><button class="btn pk" data-act="dupDelAll">${L.length>1?`Apagar os ${L.length} sugeridos`:'Apagar o sugerido'}</button></div>${L.map((p,i)=>`<div class="card" style="margin:0 0 8px"><div class="li" style="cursor:default;border-left:3px solid var(--pk);padding-left:8px">${row(p.del,' · sugerido apagar')}<button class="btn sm pk" data-act="dupDel" data-id="${esc(p.del.id)}">Apagar</button></div><div class="li" style="cursor:default;padding-left:11px">${row(p.keep,'')}<button class="btn sm gh" data-act="dupDel" data-id="${esc(p.keep.id)}">Apagar</button></div><button class="btn sm gh" data-act="dupIgn" data-a="${esc(p.del.id)}" data-b="${esc(p.keep.id)}" style="margin-top:6px">Não é repetido</button></div>`).join('')}`,root=>{
     root._act={async dupDel(d){if(!S.tx[d.id])return;await wipeTx([d.id]);setTimeout(dupSheet,150)},dupIgn(d){const g=ls.get('fcasa.dupIgn',[]);g.push([d.a,d.b].sort().join('|'));ls.set('fcasa.dupIgn',g);ver++;setTimeout(dupSheet,50)},
       dupDelAll(){ask(`Apagar os ${L.length} lançamentos sugeridos?`,async()=>{const snap=L.map(p=>cl(p.del));const u=await wipeTx(L.map(p=>p.del.id));closeSheet();toast(L.length+' repetidos apagados','Desfazer',u)},'Apagar')}}})}
+/* ---------- compras: preços pagos, lista e modo "comprando" ---------- */
+// cada item de nota guarda q (quantidade), u ('kg' se pesado), ct+cu (conteúdo da embalagem em kg, l ou un) e pn (nome do produto sem tamanho)
+const BASEN={kg:'kg',l:'L',un:'un'};
+const NOPRICE=new Set(['vei','mor','trn','tax','ass','laz','alim-restaurante','alim-delivery','sau-consultas','sau-exames','sau-plano-de-saude','sau-academia']);
+const CHAINS=[[/ assai | sendas distribuidora /,'Assaí'],[/ carrefour /,'Carrefour'],[/ atacadao /,'Atacadão'],[/ pao de acucar /,'Pão de Açúcar'],[/ (mercado|supermercado|hipermercado|hiper) extra | extra (hiper|super|mercado)/,'Extra'],[/ sam s club /,"Sam's Club"],[/ tenda atacado /,'Tenda'],[/ sonda super/,'Sonda'],[/ st marche /,'St Marche'],[/ drogasil /,'Drogasil'],[/ droga raia /,'Droga Raia'],[/ cobasi /,'Cobasi'],[/ petz /,'Petz']];
+const COMMON=['Arroz','Feijão','Açúcar','Café','Óleo de soja','Macarrão','Molho de tomate','Sal','Leite','Ovos','Manteiga','Queijo mussarela','Presunto','Pão de forma','Iogurte','Frango','Carne moída','Banana','Maçã','Tomate','Cebola','Batata','Alho','Alface','Papel higiênico','Detergente','Sabão em pó','Amaciante','Água sanitária','Esponja','Saco de lixo','Sabonete','Shampoo','Creme dental','Papel toalha','Água mineral'];
+const qf=v=>(+(+v).toFixed(3)).toString().replace('.',',');
+function storeOf(t){const n=norm((t.desc||'')+' '+(t.billName||''));for(const[r,s]of CHAINS)if(r.test(n))return s;return String(t.desc||'').trim()||'Sem local'}
+// "1,5" + "litros" → {ct:1.5,cu:'l'}
+function toBase(v,u){v=num(String(v));u=norm(u).trim();if(!(v>0))return null;if(/^(kg|kgs|quilos?)$/.test(u))return{ct:v,cu:'kg'};if(/^(g|gr|grs|gramas?)$/.test(u))return{ct:v/1000,cu:'kg'};if(/^(l|lt|lts|litros?)$/.test(u))return{ct:v,cu:'l'};if(u==='ml')return{ct:v/1000,cu:'l'};if(/^duzias?$/.test(u))return{ct:v*12,cu:'un'};if(/^(un|und|uni|unid|unidades?|rolos?|folhas|fraldas|capsulas|saches?|pecas?|pcs)$/.test(u))return{ct:v,cu:'un'};return null}
+const NQ='(\\d+(?:[.,]\\d+)?)',MU='(kg|quilos?|g|gr|gramas?|l|lt|litros?|ml)(?![a-zà-ú0-9])',CU_='(un|und|unid|unidades?|rolos?|fraldas|c[aá]psulas|sach[eê]s?)(?![a-zà-ú0-9])';
+const RX={mult:new RegExp('(\\d+)\\s*x\\s*'+NQ+'\\s*'+MU,'i'),size:new RegExp(NQ+'\\s*'+MU,'i'),cnt:new RegExp('(\\d+)\\s*'+CU_,'i'),com:/(?:\bc\/|\bcom)\s*(\d+)(?![\d.,]*\s*(?:%|[a-z]))/i,suf:/\s*\((\d+(?:[.,]\d+)?)\s*(x|kg)\)\s*$/i};
+function sizeOf(name){const s=String(name||'');let m;if(m=s.match(RX.mult)){const b=toBase(m[2],m[3]);if(b)return{ct:b.ct*+m[1],cu:b.cu}}
+  if(m=s.match(RX.size)){const b=toBase(m[1],m[2]);if(b)return b}
+  if(m=s.match(RX.cnt)){if(+m[1]>1)return{ct:+m[1],cu:'un'}}
+  if(m=s.match(RX.com)){if(+m[1]>1)return{ct:+m[1],cu:'un'}}
+  if(/\bd[uú]zia\b/i.test(s))return{ct:12,cu:'un'};return null}
+// quanto veio no item: base (kg, l, un), tot na base, q embalagens
+function measure(it){let nm=String(it.name||''),q=+it.q||0,u=it.u||'';const m=nm.match(RX.suf);if(m){nm=nm.replace(RX.suf,'');if(!q)q=num(m[1]);if(!u&&/kg/i.test(m[2]))u='kg'}
+  q=q||1;const c=it.ct>0&&it.cu?{ct:+it.ct,cu:it.cu}:sizeOf(nm);const frac=Math.abs(q-Math.round(q))>.0005;
+  if(frac&&!(it.ct>0)||(u==='kg'&&!c))return{base:'kg',tot:q,q:1,ct:q,cu:'kg',w:1};
+  return c?{base:c.cu,tot:q*c.ct,q,ct:c.ct,cu:c.cu}:{base:'un',tot:q,q,ct:1,cu:'un'}}
+function prodName(s){return String(s||'').replace(RX.suf,'').replace(RX.mult,' ').replace(RX.size,' ').replace(RX.cnt,' ').replace(RX.com,' ').replace(/\(\s*\)/g,' ').replace(/\s+/g,' ').replace(/[\s,;–-]+$/,'').trim()||String(s||'').trim()}
+const STOP=new Set(['de','da','do','das','dos','com','e','em','para','c','o','a','tipo','pct','pacote','un','und','kg','cx','caixa','garrafa','lata','unidade']);
+const toks=s=>[...new Set(norm(prodName(s)).trim().split(' ').filter(w=>w&&!STOP.has(w)).map(w=>w.length>3?w.replace(/s$/,''):w))];
+function pKey(name){return toks(name).sort().join('-')||norm(name).trim().replace(/ /g,'-')||'item'}
+function pRes(k){for(let i=0;i<20;i++){const p=S.prod[k];if(!p||!p.alias||p.alias===k)break;k=p.alias}return k}
+let prMemo={v:-1,P:{}};
+function prods(){if(prMemo.v===ver)return prMemo.P;const P={};
+  for(const t of Object.values(S.tx)){if(t.type!=='out'||t.linkedTo||t.fixedId||!t.items)continue;if(!(t.src==='nota'||t.src==='compra'||(!t.src&&t.items.length>1)))continue;
+    t.items.forEach((it,i)=>{const a=+it.amount||0;if(a<=0||NOPRICE.has(it.cat)||NOPRICE.has(it.sub)||/^ajuste \(/i.test(it.name||''))return;
+      const nm=prodName(it.pn||it.name),k=pRes(pKey(nm)),m=measure(it);if(!(m.tot>0))return;const p=P[k]=P[k]||{k,name:nm,L:[]};p.L.push({t,i,it,nm,date:t.date,store:storeOf(t),m,a,pr:a/m.tot,pack:a/m.q})})}
+  for(const p of Object.values(P)){p.L.sort((x,y)=>y.date.localeCompare(x.date)||(y.t.ts||0)-(x.t.ts||0));const n={};for(const e of p.L)n[e.m.base]=(n[e.m.base]||0)+1;
+    p.base=n.kg||n.l?((n.kg||0)>=(n.l||0)?'kg':'l'):'un';p.C=p.L.filter(e=>e.m.base===p.base);p.last=p.C[0];p.min=p.C.reduce((x,e)=>e.pr<x.pr?e:x,p.C[0]);p.avg=p.C.reduce((x,e)=>x+e.a,0)/p.C.reduce((x,e)=>x+e.m.tot,0);
+    p.name=(S.prod[p.k]&&S.prod[p.k].name)||(p.L.find(e=>pKey(e.nm)===p.k)||p.L[0]).nm;p.sub=p.L[0].it.sub;p.cat=p.L[0].it.cat;
+    const ds=[...new Set(p.L.map(e=>e.date))].sort();p.n=new Set(p.L.map(e=>e.t.id)).size;p.every=ds.length>1?Math.max(1,dDays(ds[0],ds[ds.length-1])/(ds.length-1)):0;p.ago=dDays(ds[ds.length-1],today())}
+  prMemo={v:ver,P};return P}
+const prB=(v,b)=>brl(v)+'/'+BASEN[b];
+const dF=d=>dL(d)+(d.slice(0,4)!==today().slice(0,4)?'/'+d.slice(2,4):'');
+const ctTxt=(ct,cu)=>cu==='un'?qf(ct)+' un':ct<1?qf(ct*1000)+(cu==='kg'?' g':' ml'):qf(ct)+' '+BASEN[cu];
+const mTxt=m=>m.w?qf(m.tot)+' kg':(m.q!==1?qf(m.q)+' × ':'')+(m.cu==='un'&&m.ct===1?'un':ctTxt(m.ct,m.cu));
+function delta(now,ref){const p=(now/ref-1)*100;return Math.abs(p)<1?{c:'mu',t:'mesmo preço',s:'='}:p>0?{c:'neg',t:Math.round(p)+'% mais caro',s:'▲ '+Math.round(p)+'%'}:{c:'pos',t:Math.round(-p)+'% mais barato',s:'▼ '+Math.round(-p)+'%'}}
+function byStore(p){const o={};for(const e of p.C)(o[e.store]=o[e.store]||[]).push(e);return Object.entries(o).map(([s,L])=>({s,L,last:L[0]})).sort((a,b)=>a.last.pr-b.last.pr)}
+function allStores(){const n={};for(const p of Object.values(prods()))for(const e of p.L)n[e.store]=(n[e.store]||0)+1;return Object.keys(n).sort((a,b)=>n[b]-n[a])}
+function findProds(s){const w=toks(s);if(!w.length)return[];return Object.values(prods()).filter(p=>{const x=toks(p.name);return w.every(a=>x.some(b=>b.startsWith(a)))}).sort((a,b)=>(toks(b.name)[0].startsWith(w[0])?1:0)-(toks(a.name)[0].startsWith(w[0])?1:0)||b.n-a.n)}
+
+let shTab='lista',shQ='',prQ='',prStore='';
+const shopL=()=>Object.values(S.shop).filter(x=>x.id!=='_s').sort((a,b)=>(a.ts||0)-(b.ts||0));
+const shStore=()=>(S.shop._s||{}).store||'';
+const lineTot=x=>r2((+x.price||0)*(x.w?+x.wt||0:+x.qty||1));
+// produto do histórico para comparar: o escolhido, o de mesmo nome ou o mais parecido
+function cmpOf(x){const P=prods();if(x.k&&P[pRes(x.k)])return P[pRes(x.k)];return P[pRes(pKey(x.name))]||findProds(x.name)[0]||null}
+function sameProd(x){const P=prods();return(x.k&&P[pRes(x.k)])||P[pRes(pKey(x.name))]||null}
+function unitPr(x){if(!(+x.price>0))return null;return x.w?{pr:+x.price,base:'kg'}:x.ct>0&&x.cu?{pr:x.price/x.ct,base:x.cu}:{pr:+x.price,base:'un'}}
+function itCat(x){const p=sameProd(x);if(p)return{c:p.cat,s:p.sub};return guess(x.name,'out')||fallback('out')}
+function shAdd(name,k){name=String(name||'').trim();if(!name)return;const key=k||pRes(pKey(name));const old=shopL().find(x=>!x.done&&(x.k?pRes(x.k):pRes(pKey(x.name)))===key);if(old){toast(old.name+' já está na lista');return}
+  const P=prods()[key];const o={id:uid(),name:P?P.name:name[0].toUpperCase()+name.slice(1),qty:1,ts:Date.now(),who:me()};if(P)o.k=key;Store.put('shop',o);return o}
+const shTabs=()=>`<div class="seg" style="margin:0 0 14px">${[['lista','Lista'],['comprando','Comprando'],['precos','Preços pagos']].map(([v,l])=>`<button class="${shTab===v?'on':''}" data-act="shTab" data-v="${v}">${l}</button>`).join('')}</div>`;
+V.compras=()=>`<h2 style="margin-top:18px">Compras</h2>${shTabs()}${shTab==='precos'?pricesH():shTab==='comprando'?buyingH():listH()}`;
+
+function shGroups(L){const g={};for(const x of L){const c=itCat(x),k=c.s||c.c;(g[k]=g[k]||{c:c.c,n:subName(c.s)||catName(c.c),L:[]}).L.push(x)}const ord=outCats().flatMap(c=>c.subs.map(s=>s.id));return Object.entries(g).sort((a,b)=>ord.indexOf(a[0])-ord.indexOf(b[0])).map(x=>x[1])}
+function sugs(){const inL=new Set(shopL().map(x=>x.k?pRes(x.k):pRes(pKey(x.name))));const L=Object.values(prods()).filter(p=>!inL.has(p.k));
+  const due=L.filter(p=>p.n>1&&p.every&&p.ago>=p.every*.9&&p.ago<=p.every*4).sort((a,b)=>b.ago/b.every-a.ago/a.every).slice(0,8);const ds=new Set(due.map(p=>p.k));
+  const top=L.filter(p=>!ds.has(p.k)).sort((a,b)=>b.n-a.n||b.last.date.localeCompare(a.last.date)).slice(0,12);
+  const have=[...Object.values(prods()).map(p=>toks(p.name)),...shopL().map(x=>toks(x.name))];const com=COMMON.filter(n=>{const w=toks(n);return!have.some(h=>w.every(a=>h.includes(a)))}).slice(0,16);return{due,top,com}}
+function listH(){const L=shopL().filter(x=>!x.done),cart=shopL().filter(x=>x.done).length;let est=0,no=0;for(const x of L){const p=sameProd(x);if(p)est+=p.last.m.w?p.last.a:p.last.pack*(+x.qty||1);else no++}
+  const hit=shQ.trim()?findProds(shQ).slice(0,6):[];const g=sugs();const chip=(n,k,x)=>`<button class="chip" data-act="shAdd" data-n="${esc(n)}"${k?` data-k="${esc(k)}"`:''}>+ ${esc(n)}${x||''}</button>`;const wrap='display:flex;flex-wrap:wrap;gap:6px';
+  return`<div class="row" style="gap:8px"><input type="search" id="shQ" class="grow" placeholder="Adicionar produto…" value="${esc(shQ)}" autocomplete="off" enterkeyhint="done"><button class="btn pri" data-act="shAddQ">Adicionar</button></div>
+  ${hit.length?`<div class="list" style="margin-top:8px">${hit.map(p=>`<button class="li" data-act="shAdd" data-n="${esc(p.name)}" data-k="${esc(p.k)}"><div class="grow"><div class="t">${esc(p.name)}</div><div class="d">última: ${prB(p.last.pr,p.base)} · ${esc(p.last.store)}</div></div><b>+</b></button>`).join('')}</div>`:''}
+  ${cart?`<div class="info tap" data-act="shTab" data-v="comprando" style="margin-top:12px">🛒 Compra em andamento: ${cart} ${cart>1?'itens':'item'} no carrinho. <b>Continuar ›</b></div>`:''}
+  ${L.length?shGroups(L).map(G=>`<div class="day">${esc(G.n)}</div><div class="list">${G.L.map(x=>{const p=sameProd(x);return`<div class="li"><span class="cd" style="background:${catColor(G.c)}"></span><div class="grow"${p?` data-act="prOpen" data-k="${esc(p.k)}" style="cursor:pointer"`:''}><div class="t">${esc(x.name)}</div><div class="d">${p?`última: ${prB(p.last.pr,p.base)} · ${esc(p.last.store)}`:'sem histórico ainda'}</div></div><button class="ib" style="width:36px" data-act="shQty" data-id="${x.id}" data-n="-1" aria-label="Diminuir quantidade">−</button><b class="num">${qf(x.qty||1)}</b><button class="ib" style="width:36px" data-act="shQty" data-id="${x.id}" data-n="1" aria-label="Aumentar quantidade">+</button></div>`}).join('')}</div>`).join('')
+    +`<div class="card" style="margin-top:14px">${est?`<div class="row"><span class="grow sm mu">Estimativa pelos últimos preços${no?` (${no} sem preço)`:''}</span><b class="num">${brl(est)}</b></div>`:''}<button class="btn pri" data-act="shTab" data-v="comprando" style="width:100%${est?';margin-top:10px':''}">Começar a comprar</button></div>`
+    :cart?'':'<div class="card mu sm" style="margin-top:12px">A lista está vazia. Digite um produto ou toque nas sugestões abaixo. A lista é a mesma para os dois.</div>'}
+  ${g.due.length?`<h2>Está na hora de repor</h2><div style="${wrap}">${g.due.map(p=>chip(p.name,p.k,` <span class="mu xs">a cada ${Math.round(p.every)} dias, faz ${p.ago}</span>`)).join('')}</div>`:''}
+  ${g.top.length?`<h2>Mais comprados</h2><div style="${wrap}">${g.top.map(p=>chip(p.name,p.k)).join('')}</div>`:''}
+  ${g.com.length?`<h2>Comuns de mercado</h2><div style="${wrap}">${g.com.map(n=>chip(n)).join('')}</div>`:''}`}
+
+function buyingH(){const L=shopL(),todo=L.filter(x=>!x.done),cart=L.filter(x=>x.done).sort((a,b)=>(b.dts||0)-(a.dts||0));const tot=r2(cart.reduce((a,x)=>a+lineTot(x),0));let dif=0,nc=0;
+  const info=cart.map(x=>{const p=cmpOf(x),u=unitPr(x);if(!p||!u||u.base!==p.base)return{x};const amt=x.w?+x.wt||0:(+x.qty||1)*(x.ct>0&&x.cu?x.ct:1);dif+=(u.pr-p.last.pr)*amt;nc++;return{x,p,d:delta(u.pr,p.last.pr)}});const np=cart.filter(x=>!(+x.price>0)).length;
+  return`<div class="card" style="position:sticky;top:66px;z-index:10;background:var(--s2);box-shadow:0 8px 20px rgba(3,12,24,.45)"><div class="row"><div class="grow"><div class="sm mu">No carrinho · ${cart.length} de ${L.length}</div><b class="num" id="shTot" style="font-size:30px;font-weight:600">${brl(tot)}</b></div>${cart.length?'<button class="btn pri" data-act="shEnd">Concluir</button>':''}</div>${nc?`<div class="sm ${Math.abs(dif)<.01?'mu':dif>0?'neg':'pos'}">${Math.abs(dif)<.01?'Igual às últimas compras':`${brl(Math.abs(dif))} ${dif>0?'a mais':'a menos'} que nas últimas compras`} <span class="mu">(${nc} ${nc>1?'itens comparados':'item comparado'})</span></div>`:''}${np?`<div class="xs mu">${np} sem preço, fora da soma</div>`:''}</div>
+  <label class="f"><span>Onde você está comprando</span><input id="shSt" list="shStL" value="${esc(shStore())}" placeholder="Ex.: Assaí" autocomplete="off"><datalist id="shStL">${[...new Set([...allStores(),'Assaí','Carrefour','Atacadão','Pão de Açúcar'])].map(s=>`<option value="${esc(s)}">`).join('')}</datalist></label>
+  <h2 style="margin-top:14px">Falta pegar<button class="btn sm gh" data-act="shNew">+ Item fora da lista</button></h2>
+  ${todo.length?shGroups(todo).map(G=>`<div class="day">${esc(G.n)}</div><div class="list">${G.L.map(x=>{const p=cmpOf(x),same=p&&p===sameProd(x);return`<button class="li" data-act="shBuy" data-id="${x.id}"><span class="cd" style="background:${catColor(G.c)}"></span><div class="grow"><div class="t">${x.qty>1?qf(x.qty)+' × ':''}${esc(x.name)}</div><div class="d">${p?`${same?'última':esc(p.name)}: ${prB(p.last.pr,p.base)} · ${esc(p.last.store)}`:'sem histórico ainda'}</div></div><span class="sm" style="color:var(--sky)">pôr preço ›</span></button>`}).join('')}</div>`).join(''):`<div class="card sm mu">${cart.length?'Tudo no carrinho. 🎉':'A lista está vazia. Monte a lista antes ou vá adicionando itens por aqui.'}</div>`}
+  ${cart.length?`<h2>No carrinho</h2><div class="list">${info.map(({x,p,d})=>`<button class="li" data-act="shBuy" data-id="${x.id}"><span class="pos">✓</span><div class="grow"><div class="t">${esc(x.name)}</div><div class="d">${+x.price>0?`${x.w?qf(x.wt)+' kg × '+brl(x.price):qf(x.qty||1)+' × '+brl(x.price)}${d?` · <span class="${d.c}">${d.s}</span>`:''}`:'sem preço'}</div></div><b class="num">${brl(lineTot(x))}</b></button>`).join('')}</div>`:''}`}
+
+function buySheet(id){const isNew=!id;const x=id?cl(S.shop[id]):{id:uid(),name:'',qty:1,ts:Date.now(),who:me()};
+  const pre=()=>{const p=cmpOf(x);if(p&&!x.done&&x.w==null&&!x.cu){const m=p.last.m;if(m.w)x.w=1;else if(!(m.cu==='un'&&m.ct===1)){x.ct=m.ct;x.cu=m.cu}}};pre();
+  const fromU=()=>x.cu==='kg'||x.cu==='l'?(x.ct<1?[x.ct*1000,x.cu==='kg'?'g':'ml']:[x.ct,x.cu]):[x.ct||'',x.cu||''];
+  const flds=()=>{const[c,u]=fromU();return`<div class="seg" style="margin-bottom:12px"><button type="button" class="${x.w?'':'on'}" data-act="bW" data-v="0">Embalagem ou unidade</button><button type="button" class="${x.w?'on':''}" data-act="bW" data-v="1">Pesado (por kg)</button></div>
+  <div class="g2"><label class="f"><span>${x.w?'Preço por kg':'Preço de cada'}</span><input id="bP" inputmode="decimal" value="${fin(x.price)}" placeholder="0,00" style="font-size:22px" autocomplete="off" enterkeyhint="done"></label>${x.w?`<label class="f"><span>Peso (kg)</span><input id="bWt" inputmode="decimal" value="${x.wt?qf(x.wt):''}" placeholder="0,000" style="font-size:22px" autocomplete="off"></label>`:`<label class="f"><span>Quantidade</span><input id="bQ" inputmode="decimal" value="${qf(x.qty||1)}" style="font-size:22px" autocomplete="off"></label>`}</div>
+  ${x.w?'':`<div class="g2"><label class="f"><span>Tamanho da embalagem (opcional)</span><input id="bC" inputmode="decimal" value="${c?qf(c):''}" placeholder="Ex.: 500" autocomplete="off"></label><label class="f"><span>Medida</span><select id="bU">${[['','—'],['g','g'],['kg','kg'],['ml','ml'],['l','litro'],['un','unidades']].map(([v,l])=>`<option value="${v}"${v===u?' selected':''}>${l}</option>`).join('')}</select></label></div>`}`};
+  const cmpH=()=>{const p=cmpOf(x),u=unitPr(x),tot=lineTot(x);let h=`<div class="row"><span class="grow sm mu">Total deste item</span><b class="num" style="font-size:20px">${brl(tot)}</b></div>`;if(u&&!(u.base==='un'&&!(x.ct>1)))h+=`<div class="sm mu">${prB(u.pr,u.base)}</div>`;
+    if(!p)return h+'<div class="sm mu" style="margin-top:6px">Sem histórico deste produto ainda.</div>';
+    const alt=findProds(x.name).filter(o=>o!==p).slice(0,8);const line=(l,e)=>`<div class="row sm" style="margin-top:6px"><span class="grow">${l}: <b class="num">${prB(e.pr,p.base)}</b> <span class="mu">${esc(e.store)}, ${dF(e.date)}</span></span>${u&&u.base===p.base?(d=>`<b class="${d.c}">${d.t}</b>`)(delta(u.pr,e.pr)):''}</div>`;
+    const st=shStore(),here=st&&p.C.find(e=>norm(e.store)===norm(st));
+    h+=`<div style="border-top:1px solid var(--ln);margin-top:10px;padding-top:6px"><div class="xs mu">Comparando com ${alt.length||!sameProd(x)?`<select id="bK" style="margin-top:4px">${[p,...alt].map(o=>`<option value="${esc(o.k)}"${o===p?' selected':''}>${esc(o.name)}</option>`).join('')}</select>`:esc(p.name)}</div>${line('Última',p.last)}${here&&here!==p.last?line('Última aqui',here):''}${p.min!==p.last&&p.min!==here?line('Menor',p.min):''}${u&&u.base!==p.base?`<div class="xs" style="margin-top:6px;color:#ffd36b">${p.base==='un'?'O histórico deste produto é por unidade: deixe o tamanho vazio para comparar.':`Informe ${p.base==='kg'?'o tamanho em g ou kg (ou use “Pesado”)':'o tamanho em ml ou litro'} para comparar.`}</div>`:''}</div>`;return h};
+  sheet(isNew?'Item fora da lista':x.name,`${isNew?`<label class="f"><span>Produto</span><input id="bN" placeholder="Ex.: Leite integral" autocomplete="off"></label>`:''}<div id="bF">${flds()}</div><div class="card" id="bX" style="background:var(--bg)">${cmpH()}</div><div class="btns"><button class="btn pri" data-act="bOk" style="flex:1">${x.done?'Salvar':'Pôr no carrinho'}</button>${x.done?'<button class="btn gh" data-act="bBack">Tirar do carrinho</button>':''}${isNew?'':'<button class="btn gh" data-act="bDel">Remover da lista</button>'}</div>`,root=>{
+    const re=()=>{$('#bX').innerHTML=cmpH()};
+    const rd=()=>{x.price=num($('#bP').value);if($('#bWt'))x.wt=num($('#bWt').value);if($('#bQ'))x.qty=num($('#bQ').value)||1;if($('#bC')){const b=$('#bU').value?toBase($('#bC').value,$('#bU').value):null;if(b){x.ct=b.ct;x.cu=b.cu}else{delete x.ct;delete x.cu}}if($('#bN'))x.name=$('#bN').value.trim()};
+    root.oninput=e=>{if(e.target.id==='bK')return;rd();re()};
+    root.onchange=e=>{if(e.target.id==='bK'){x.k=e.target.value;if(!x.done){rd();delete x.w;delete x.ct;delete x.cu;pre();$('#bF').innerHTML=flds()}re()}else if(e.target.id==='bN'&&!x.price){pre();$('#bF').innerHTML=flds();re()}else if(e.target.id==='bU'){rd();re()}};
+    const ok=()=>{rd();if(!x.name){toast('Digite o nome do produto');return}if(x.w&&x.price>0&&!(x.wt>0)){toast('Informe o peso para somar');return}x.name=x.name[0].toUpperCase()+x.name.slice(1);if(!x.done)x.dts=Date.now();x.done=1;Store.put('shop',x);closeSheet();if(!(x.price>0))toast('No carrinho sem preço: não entra na soma')};
+    root.onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.id!=='bN'){e.preventDefault();ok()}};
+    root._act={bW(d){rd();x.w=+d.v;$('#bF').innerHTML=flds();re()},bOk:ok,bBack(){rd();delete x.done;Store.put('shop',x);closeSheet()},bDel(){const o=cl(S.shop[id]);Store.del('shop',id);closeSheet();toast(o.name+' removido','Desfazer',()=>Store.put('shop',o))}};
+    setTimeout(()=>{const f=$(isNew?'#bN':'#bP');if(f)f.focus()},260)})}
+function endSheet(){const cart=shopL().filter(x=>x.done);if(!cart.length)return;const tot=r2(cart.reduce((a,x)=>a+lineTot(x),0)),st=shStore();
+  const clear=()=>{const snap=cart.map(cl);for(const x of cart)Store.del('shop',x.id);if(S.shop._s)Store.del('shop','_s');shTab='lista';render();return()=>snap.forEach(o=>Store.put('shop',o))};
+  sheet('Concluir compra',`<div class="card" style="margin-top:0;background:var(--bg)"><div class="row"><span class="grow">${cart.length} ${cart.length>1?'itens':'item'}${st?' · '+esc(st):''}</span><b class="num" style="font-size:22px">${brl(tot)}</b></div></div>
+  <button class="tile" data-act="eClr" style="width:100%;background:var(--s2);margin-bottom:10px"><b>Vou importar a nota depois</b><span>Só tira os itens da lista. Os preços entram no histórico pela nota.</span></button>
+  ${tot>0?`<button class="tile" data-act="eTx" style="width:100%;background:var(--s2)"><b>Lançar como gasto agora</b><span>Usa os preços digitados, sem precisar da nota. Nesse caso, não importe a nota depois, para não contar duas vezes.</span></button>`:''}`,root=>{root._act={
+    eClr(){closeSheet();const u=clear();toast('Compra concluída','Desfazer',u)},
+    eTx(){const items=cart.filter(x=>+x.price>0).map(x=>{const c=itCat(x),p=sameProd(x);const o={name:x.name+(x.w?` (${qf(x.wt)} kg)`:(x.ct>0&&x.cu&&!sizeOf(x.name)?' '+ctTxt(x.ct,x.cu):'')+(x.qty>1?` (${qf(x.qty)}x)`:'')),amount:lineTot(x),cat:c.c,sub:c.s,pn:p?p.name:x.name,q:x.w?+x.wt:+x.qty||1};if(x.w)o.u='kg';else if(x.ct>0&&x.cu){o.ct=x.ct;o.cu=x.cu}return o});
+      const cr=firstCard();editPurchase({id:uid(),type:'out',src:'compra',date:today(),desc:st||'Mercado',who:me(),items,pays:[{method:cr?'credito':'pix',card:cr,amount:tot,n:1}]},{isNew:true,title:'Lançar compra',afterSave:(tid,cont)=>{clear();offerLink(tid,{},cont)}})}}})}
+
+function pricesH(){const P=Object.values(prods());if(!P.length)return`<div class="empty">Os preços aparecem aqui conforme você importa as notas fiscais.<br><br><button class="btn pri" data-act="nota">Importar nota</button></div>`;
+  const sts=allStores();if(prStore&&!sts.includes(prStore))prStore='';let L=P;if(prStore)L=L.filter(p=>p.L.some(e=>e.store===prStore));if(prQ.trim()){const s=new Set(findProds(prQ));L=L.filter(p=>s.has(p)||norm(p.name).includes(norm(prQ).trim()))}
+  L=L.slice().sort((a,b)=>b.n-a.n||a.name.localeCompare(b.name,'pt-BR'));
+  return`<input type="search" id="prQ" placeholder="Buscar produto" value="${esc(prQ)}" style="margin-bottom:10px" autocomplete="off">
+  ${sts.length>1?`<div class="chips" style="margin-bottom:10px">${['',...sts.slice(0,15)].map(s=>`<button class="chip ${prStore===s?'on':''}" data-act="prStore" data-v="${esc(s)}">${s?esc(s):'Todos os locais'}</button>`).join('')}</div>`:''}
+  ${L.length?`<div class="list">${L.map(p=>{const C=prStore?p.C.filter(e=>e.store===prStore):p.C;const e=C[0]||p.last,pv=C[1],d=pv&&delta(e.pr,pv.pr);const best=byStore(p)[0];return`<button class="li" data-act="prOpen" data-k="${esc(p.k)}"><span class="cd" style="background:${catColor(p.cat)}"></span><div class="grow"><div class="t">${esc(p.name)}</div><div class="d">${esc(e.store)} · ${dF(e.date)}${!prStore&&best&&best.s!==e.store?` · mais barato: ${esc(best.s)}`:''}</div></div><div style="text-align:right;flex:none"><b class="num">${prB(e.pr,p.base)}</b>${d&&d.s!=='='?`<div class="xs ${d.c}">${d.s}</div>`:''}</div></button>`}).join('')}</div><p class="xs mu">▲▼ compara com a compra anterior. Combustível fica em Abastecimentos.</p>`:'<div class="empty">Nenhum produto com essa busca.</div>'}`}
+function prodSheet(k){k=pRes(k);const p=prods()[k];if(!p){closeSheet();return}const S1=byStore(p),al=Object.values(S.prod).filter(a=>a.alias&&pRes(a.id)===k);const inL=shopL().some(x=>(x.k?pRes(x.k):pRes(pKey(x.name)))===k);
+  sheet(p.name,`<div class="g3 sm card" style="margin-top:0;background:var(--bg)"><div><div class="xs mu">Última</div><b class="num">${prB(p.last.pr,p.base)}</b></div><div><div class="xs mu">Média</div><b class="num">${prB(p.avg,p.base)}</b></div><div><div class="xs mu">Menor</div><b class="num pos">${prB(p.min.pr,p.base)}</b></div></div>
+  <h2>Por local</h2><div class="list" style="background:var(--bg)">${S1.map((o,i)=>`<div class="li"><div class="grow"><div class="t">${esc(o.s)}${S1.length>1&&!i?' <span class="xs pos">mais barato</span>':''}</div><div class="d">última em ${dF(o.last.date)} · ${o.L.length} ${o.L.length>1?'compras':'compra'}</div></div><b class="num">${prB(o.last.pr,p.base)}</b></div>`).join('')}</div>
+  <h2>Histórico</h2><div class="list" style="background:var(--bg)">${p.L.slice(0,40).map((e,i)=>`<button class="li" data-act="pEd" data-i="${i}"><div class="grow"><div class="t">${dF(e.date)} · ${esc(e.store)}</div><div class="d">${esc(mTxt(e.m))}${e.m.w||e.m.q===1?'':' · '+brl(e.pack)+' cada'} · pagou ${brl(e.a)}</div></div><b class="num${e.m.base!==p.base?' mu':''}">${prB(e.pr,e.m.base)}</b></button>`).join('')}</div><p class="xs mu">Quantidade ou tamanho errado? Toque na compra para corrigir.</p>
+  ${al.length?`<p class="sm mu">Junto com: ${al.map(a=>`${esc(a.name0||a.id)} <button class="btn sm gh" data-act="pSep" data-id="${esc(a.id)}">Separar</button>`).join(' ')}</p>`:''}
+  <div class="btns"><button class="btn pri" data-act="pAdd" style="flex:1 0 100%"${inL?' disabled':''}>${inL?'Já está na lista':'Pôr na lista'}</button><button class="btn gh" data-act="pRen">Renomear</button><button class="btn gh" data-act="pJoin">Juntar com outro</button></div>`,root=>{root._act={
+    pAdd(){shAdd(p.name,k);closeSheet();toast(p.name+' na lista')},pEd(d){measSheet(p.L[+d.i],k)},pSep(d){Store.del('prod',d.id);prodSheet(k)},
+    pRen(){sheet('Renomear produto',`<label class="f"><span>Nome</span><input id="pN" value="${esc(p.name)}"></label><button class="btn pri" data-act="ok" style="width:100%">Salvar</button>`,r=>{r._act={ok(){const v=$('#pN').value.trim();if(!v)return;Store.put('prod',Object.assign({},S.prod[k],{id:k,name:v}));prodSheet(k)}}})},
+    pJoin(){const O=Object.values(prods()).filter(o=>o.k!==k),w=toks(p.name);const sc=o=>toks(o.name).filter(t=>w.includes(t)).length;O.sort((a,b)=>sc(b)-sc(a)||a.name.localeCompare(b.name,'pt-BR'));if(!O.length){toast('Só há este produto no histórico');return}
+      sheet('Juntar com outro',`<p class="sm mu" style="margin-top:0">Quando a mesma coisa veio com nomes diferentes nas notas. O histórico de <b>${esc(p.name)}</b> passa a fazer parte do produto escolhido.</p><label class="f"><span>É o mesmo que</span><select id="pJ"><option value="">Escolha o produto</option>${O.map(o=>`<option value="${esc(o.k)}">${esc(o.name)}</option>`).join('')}</select></label><button class="btn pri" data-act="ok" style="width:100%">Juntar</button>`,r=>{r._act={ok(){const to=$('#pJ').value;if(!to){toast('Escolha o produto');return}const old=S.prod[k]?cl(S.prod[k]):null;Store.put('prod',{id:k,alias:to,name0:p.name});prodSheet(to);toast('Produtos juntados','Desfazer',()=>{old?Store.put('prod',old):Store.del('prod',k);closeSheet()})}}})}}})}
+function measSheet(e,k){const m=e.m,small=!m.w&&m.cu!=='un'&&m.ct<1;sheet('Corrigir medida',`<p class="sm mu" style="margin-top:0">${esc(e.it.name)} · ${esc(e.store)} · ${dF(e.date)} · pagou <b>${brl(e.a)}</b></p><label class="f"><span>Como foi vendido</span><select id="mW"><option value="0">Embalagem ou unidade</option><option value="1"${m.w?' selected':''}>Pesado (por kg)</option></select></label><div class="g3"><label class="f"><span id="mQl">${m.w?'Peso (kg)':'Quantidade'}</span><input id="mQ" inputmode="decimal" value="${qf(m.w?m.tot:m.q)}"></label><label class="f mP"><span>Tamanho</span><input id="mC" inputmode="decimal" value="${m.w?'':qf(small?m.ct*1000:m.ct)}"></label><label class="f mP"><span>Medida</span><select id="mU">${[['un','unidades'],['g','g'],['kg','kg'],['ml','ml'],['l','litro']].map(([v,l])=>`<option value="${v}"${v===(small?(m.cu==='kg'?'g':'ml'):m.cu)&&!m.w?' selected':''}>${l}</option>`).join('')}</select></label></div><div class="btns"><button class="btn pri" data-act="ok" style="flex:1">Salvar</button><button class="btn gh" data-act="tx">Abrir a nota</button></div>`,root=>{
+    const vis=()=>{const w=$('#mW').value==='1';root.querySelectorAll('.mP').forEach(x=>x.style.display=w?'none':'');$('#mQl').textContent=w?'Peso (kg)':'Quantidade'};vis();root.onchange=ev=>{if(ev.target.id==='mW')vis()};
+    root._act={tx(){A.tx({id:e.t.id})},ok(){const q=num($('#mQ').value);if(!(q>0)){toast('Informe a quantidade');return}const t=cl(S.tx[e.t.id]||{}),it=t.items&&t.items[e.i];if(!it){toast('Esse lançamento mudou. Abra de novo.');return}
+      const w=$('#mW').value==='1';it.pn=it.pn||prodName(it.name);it.name=it.name.replace(RX.suf,'')+(w?` (${qf(q)} kg)`:q>1?` (${qf(q)}x)`:'');it.q=q;delete it.ct;delete it.cu;if(w)it.u='kg';else{it.u='un';const b=toBase($('#mC').value,$('#mU').value)||{ct:1,cu:'un'};it.ct=b.ct;it.cu=b.cu}
+      Store.put('tx',t);prodSheet(k)}}})}
+Object.assign(A,{shTab(d){shTab=d.v;window.scrollTo(0,0);render()},shAdd(d){shAdd(d.n,d.k);shQ='';render()},shAddQ(){shAdd(shQ);shQ='';render()},
+  shQty(d){const x=cl(S.shop[d.id]||{});if(!x.id)return;const q=(+x.qty||1)+ +d.n;if(q<1){Store.del('shop',x.id);toast(x.name+' saiu da lista','Desfazer',()=>Store.put('shop',x));return}x.qty=q;Store.put('shop',x)},
+  shBuy(d){buySheet(d.id)},shNew(){buySheet()},shEnd(){endSheet()},prStore(d){prStore=d.v;render()},prOpen(d){prodSheet(d.k)}});
+document.addEventListener('input',e=>{if(e.target.id==='shQ'){shQ=e.target.value;render()}if(e.target.id==='prQ'){prQ=e.target.value;render()}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='shQ'){e.preventDefault();A.shAddQ()}});
+document.addEventListener('change',e=>{if(e.target.id==='shSt'){const v=e.target.value.trim();v?Store.put('shop',{id:'_s',store:v}):Store.del('shop','_s')}});
+// sem sinal no mercado: o que mudou na lista fica no aparelho e é enviado quando a internet volta
+const OUTK='fcasa.shopOut';let outWarn=false,outBusy=false;
+function outAdd(id,o){const q=ls.get(OUTK,{});q[id]=o;ls.set(OUTK,q);if(!outWarn){outWarn=true;toast('Sem internet: a lista fica guardada neste aparelho e é enviada quando o sinal voltar')}}
+function outDrop(id){const q=ls.get(OUTK,{});if(id in q){delete q[id];ls.set(OUTK,q)}}
+function outApply(){const q=ls.get(OUTK,{});for(const[id,o]of Object.entries(q)){if(o)S.shop[id]=o;else delete S.shop[id]}}
+async function outFlush(){if(outBusy||!sb||mode!=='db'||!sbUser)return;const q=ls.get(OUTK,{});if(!Object.keys(q).length)return;outBusy=true;
+  try{for(const[id,o]of Object.entries(q)){const{error}=o?await sb.from('docs').upsert({col:'shop',id,data:o,updated_by:sbUser.email}):await sb.from('docs').delete().eq('col','shop').eq('id',id);if(error)return;if(JSON.stringify(ls.get(OUTK,{})[id])===JSON.stringify(o))outDrop(id)}outWarn=false;toast('Lista de compras enviada')}finally{outBusy=false}}
+window.addEventListener('online',outFlush);setInterval(outFlush,20000);
 /* ---------- abastecimentos ---------- */
 const FUELS=['Gasolina comum','Gasolina aditivada','Etanol','Diesel','GNV','Outro'];
 function cars(){return cfg().cars||[{id:'up',name:'VW UP'},{id:'prisma',name:'Prisma'}]}
