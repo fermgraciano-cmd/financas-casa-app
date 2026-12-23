@@ -18,7 +18,7 @@ $$;
 
 -- 2) Dados do app: um documento JSON por item (lançamentos, cartões, metas…)
 create table if not exists public.docs (
-  col text not null,          -- tx, cards, fixed, goals, inv, mov, acc, fuel, prod, shop, cfg
+  col text not null,          -- tx, cards, fixed, goals, inv, mov, acc, fuel, prod, shop, buys, cfg
   id  text not null,
   data jsonb not null,
   updated_by text,
