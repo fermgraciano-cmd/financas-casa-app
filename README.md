@@ -30,10 +30,14 @@ As telas de **Mais** saem da constante `GROUPS` no `index.html`, agrupadas por a
 - Consumo pelo método tanque cheio a tanque cheio: abastecimento parcial não fecha o ciclo, mas os litros dele entram no próximo tanque cheio.
 
 ## Compras: lista, preços pagos e "comprando"
-Em **Mais › Compras**. Usa as coleções `prod` (nomes e produtos juntados) e `shop` (lista, um documento por item) da tabela `docs`, sem mudar o banco.
+Em **Mais › Compras**. Usa as coleções `prod` (nomes e produtos juntados) e `shop` (lista, um documento por item) e `buys` (compras concluídas) da tabela `docs`, sem mudar o banco.
 - **Preços pagos**: cada item de nota vira histórico do produto, por local, com preço por kg, litro ou unidade. O prompt da nota pede peso e tamanho da embalagem; em notas antigas o app lê o tamanho pelo nome ("500ml", "5kg", "(2x)"). Dá para corrigir a medida, renomear e juntar produtos.
-- **Lista**: compartilhada, com sugestões do que está na hora de repor, dos mais comprados e de itens comuns de mercado.
-- **Comprando**: digite o preço de cada item para ver a soma e a comparação com o histórico. Sem internet, a lista fica no aparelho e é enviada quando o sinal volta.
+- **Lista**: compartilhada, com categoria, essencial e observação por produto, compras anteriores para ver e editar, com sugestões do que está na hora de repor, dos mais comprados e de itens comuns de mercado.
+- **Comprando**: digite o preço de cada item para ver a soma e a comparação com o histórico. Sem internet, a lista fica no aparelho e é enviada quando o sinal volta. Dá para pôr no carrinho com dados faltando e completar depois.
+- **Conferência com a nota**: ao concluir, a compra fica guardada. Quando a nota entra, o app mostra as diferenças e, com a confirmação, valem os valores da nota. Se o gasto já tinha sido lançado na hora, o da nota entra no lugar dele.
+
+## Campos de valor
+Inputs com `data-m="2"` (ou `3`, preço por litro) recebem a vírgula sozinhos: digitar 1002 vira 10,02.
 
 ## Notas x fatura do cartão
 Ao salvar uma nota (ou abastecimento), o app procura transações importadas da fatura com valor e data parecidos e pergunta "é esta?". Vinculadas, contam uma vez só. Se não achar, a compra fica marcada "sem vínculo com cartão" e o app avisa quando a fatura trouxer uma compra parecida.
