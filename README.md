@@ -16,13 +16,13 @@ App web (um único `index.html`) para as finanças da casa, com login e dados no
 
 ## Senhas
 Nenhuma senha fica no código.
-- **Menu › Ajustes › Senhas**: troca a própria senha ou a da outra pessoa da casa. Nos dois casos o app pede a senha de quem está logado.
+- **Mais › Ajustes › Senhas**: troca a própria senha ou a da outra pessoa da casa. Nos dois casos o app pede a senha de quem está logado.
 - **"Esqueci minha senha"**, na tela de entrada: o app manda um link para o e-mail e abre a tela de nova senha.
 
 A senha da outra pessoa é trocada pela função `supabase/functions/trocar-senha`, porque isso exige a service_role, que nunca vai para o navegador. A função só aceita quem está em `members`, confere a senha de quem pediu e sempre age sobre o outro e-mail da tabela. Publique com a verificação de JWT ligada.
 
 ## Onde fica cada coisa
-As telas do **Menu** saem da constante `GROUPS` no `index.html`, agrupadas por assunto. Tela nova: crie `V.rota` e acrescente uma linha no grupo dela.
+As telas de **Mais** saem da constante `GROUPS` no `index.html`, agrupadas por assunto. Tela nova: crie `V.rota` e acrescente uma linha no grupo dela.
 - **Dinheiro**: Contas; Cartões (importar fatura, com o histórico das importações).
 - **Contas da casa**: Contas fixas (foto ou PDF de cada conta); Calendário.
 - **Compras e carro**: Abastecimentos.
@@ -30,11 +30,11 @@ As telas do **Menu** saem da constante `GROUPS` no `index.html`, agrupadas por a
 - **App**: Enviar resumo; Ajustes.
 
 ## Abastecimentos
-- Em **Menu › Abastecimentos** (ou no botão Lançar), lance o abastecimento pelo print do posto do mesmo jeito das notas e faturas (prompt + print no ChatGPT ou Claude, cola a resposta, sem custo) ou à mão. O app pede km, carro e se completou o tanque.
+- Em **Mais › Abastecimentos** (ou no botão Lançar (+)), lance o abastecimento pelo print do posto do mesmo jeito das notas e faturas (prompt + print no ChatGPT ou Claude, cola a resposta, sem custo) ou à mão. O app pede km, carro e se completou o tanque.
 - Consumo pelo método tanque cheio a tanque cheio: abastecimento parcial não fecha o ciclo, mas os litros dele entram no próximo tanque cheio.
 
 ## Compras: lista, preços pagos e "comprando"
-Em **Menu › Compras**. Usa as coleções `prod` (nomes e produtos juntados) e `shop` (lista, um documento por item) e `buys` (compras concluídas) da tabela `docs`, sem mudar o banco.
+Em **Mais › Compras**. Usa as coleções `prod` (nomes e produtos juntados) e `shop` (lista, um documento por item) e `buys` (compras concluídas) da tabela `docs`, sem mudar o banco.
 - **Preços pagos**: cada item de nota vira histórico do produto, por local, com preço por kg, litro ou unidade. O prompt da nota pede peso e tamanho da embalagem; em notas antigas o app lê o tamanho pelo nome ("500ml", "5kg", "(2x)"). Dá para corrigir a medida, renomear e juntar produtos.
 - **Lista**: compartilhada, com categoria, essencial e observação por produto, compras anteriores para ver e editar, com sugestões do que está na hora de repor, dos mais comprados e de itens comuns de mercado.
 - **Comprando**: digite o preço de cada item para ver a soma e a comparação com o histórico. Sem internet, a lista fica no aparelho e é enviada quando o sinal volta. Dá para pôr no carrinho com dados faltando e completar depois.
@@ -52,7 +52,7 @@ Ao salvar uma nota (ou abastecimento), o app procura transações importadas da 
 
 ## Resumo por e-mail (custo zero)
 Função `supabase/functions/resumo-email` + Brevo (plano grátis, 300 e-mails/dia).
-- Automático: todo sábado às 8h (Brasília), pelo `pg_cron`, com o mês atual. Liga e desliga em Menu › Enviar resumo.
-- Manual: em Menu › Enviar resumo › Enviar agora, escolhendo as datas.
+- Automático: todo sábado às 8h (Brasília), pelo `pg_cron`, com o mês atual. Liga e desliga em Mais › Enviar resumo.
+- Manual: em Mais › Enviar resumo › Enviar agora, escolhendo as datas.
 - WhatsApp (grátis, sem chave): "Enviar pelo WhatsApp" (período escolhido) e "Resumo do mês atual pelo WhatsApp" abrem o WhatsApp com o texto pronto; é só escolher o contato e enviar.
 - Configuração: criar conta grátis na Brevo, confirmar o e-mail remetente (Senders), gerar uma API key (SMTP & API) e salvar em Supabase › Edge Functions › Secrets como `BREVO_API_KEY` e `MAIL_FROM` (o e-mail remetente confirmado).
