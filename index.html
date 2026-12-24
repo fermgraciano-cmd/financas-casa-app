@@ -631,7 +631,7 @@ V.analise=()=>{
 const GROUPS=[
   ['Dinheiro',[['contas','Contas','saldos e transferências'],['cartoes','Cartões','faturas, importar fatura e vencimentos']]],
   ['Contas da casa',[['fixas','Contas fixas','aluguel, condomínio, luz… com a foto de cada uma'],['calendario','Calendário','o que vence e o que foi lançado em cada dia']]],
-  ['Compras e carro',[['compras','Compras','lista, preços pagos e comparação'],['carro','Abastecimentos','consumo dos carros e preço por posto']]],
+  ['Compras e carro',[['gerais','Compras gerais','farmácia, restaurantes e outros gastos do dia a dia'],['compras','Mercado','lista de compras, comprando e preços pagos'],['carro','Abastecimentos','consumo dos carros e preço por posto']]],
   ['Planejar',[['planejamento','Planejamento','renda, limites por categoria e alertas'],['metas','Metas','objetivos, submetas e inflação'],['investimentos','Investimentos','aportes, rendimentos e CDI']]],
   ['App',[['resumo','Enviar resumo','por e-mail ou WhatsApp'],['ajustes','Ajustes','pessoas, senhas, categorias, backup']]]
 ];
@@ -800,6 +800,7 @@ function editPurchase(tx,opt){opt=opt||{};
   <h2 style="margin-top:8px">Itens<button type="button" class="btn sm gh" data-act="itAdd">+ Item</button></h2><div id="eItems">${itemsH()}</div>
   <h2>Pagamento<button type="button" class="btn sm gh" data-act="pAdd">Dividir</button></h2><div id="ePays">${paysH()}</div><div id="eRest" class="sm" style="margin-bottom:10px"></div>
     <div class="f"><span>Nota fiscal guardada (foto ou PDF)</span><div id="rcL" class="row" style="flex-wrap:wrap;gap:8px">${rcptH(t)}</div><div class="row" style="gap:8px;margin-top:6px"><label class="btn sm gh" style="display:inline-flex;align-items:center" id="rcB">📎 Anexar nota<input type="file" id="rcF" accept="image/*,application/pdf" hidden></label><span class="xs mu" id="rcS"></span></div></div>
+  ${t.fixedId||t.src==='fuel'?'':`<label class="f"><span>Mostrar em</span><select id="eGrp">${[['','Automático'+(isNew?'':(g=>g?' ('+(g==='m'?'Mercado':'Compras gerais')+')':'')(grpOf({...t,grp:''})))],['g','Compras gerais'],['m','Mercado']].map(([v,l])=>`<option value="${v}"${(t.grp||'')===v?' selected':''}>${l}</option>`).join('')}</select></label>`}
   <label class="f"><span>Observação (por quê?)</span><textarea id="eNote" rows="2" style="font-family:inherit;font-size:15px;min-height:60px" placeholder="Ex.: saí sem café da manhã e parei para um pão de queijo">${esc(t.note||'')}</textarea></label>
   <div class="btns"><button class="btn pri" data-act="eSave" style="flex:1">Salvar</button>${isNew?'':'<button class="btn pk" data-act="eDel">Excluir</button>'}</div>`;
   sheet(opt.title||(isNew?'Novo gasto':'Editar gasto'),html,root=>{
@@ -819,7 +820,7 @@ function editPurchase(tx,opt){opt=opt||{};
       if(el.id==='eDesc'&&t.items.length===1&&!t.items[0].manual){const g=guess(el.value,'out');if(g){t.items[0].cat=g.c;t.items[0].sub=g.s;reI()}}};
     root._act={itAdd(){t.items.push({name:'',amount:0,cat:t.items[0].cat,sub:t.items[0].sub});reI()},itDel(d){if(t.items.length>1){t.items.splice(+d.i,1);reI()}},
       pAdd(){if(t.pays.length===1)t.pays[0].amount=tot();t.pays.push({method:'pix',amount:Math.max(0,payRest()),n:1});reP()},pDel(d){if(t.pays.length>1){t.pays.splice(+d.i,1);reP()}},
-      eSave(){t.desc=$('#eDesc').value.trim();t.billName=$('#eBill').value.trim();if(!t.billName)delete t.billName;t.date=$('#eDate').value||today();t.note=$('#eNote').value.trim();t.who=root.querySelector('[data-seg=who] .on')?.dataset.v||me();
+      eSave(){t.desc=$('#eDesc').value.trim();t.billName=$('#eBill').value.trim();if(!t.billName)delete t.billName;t.date=$('#eDate').value||today();t.note=$('#eNote').value.trim();if($('#eGrp')){if($('#eGrp').value)t.grp=$('#eGrp').value;else delete t.grp}t.who=root.querySelector('[data-seg=who] .on')?.dataset.v||me();
         t.items=t.items.filter(i=>i.name.trim()||+i.amount);if(!t.items.length||tot()===0){toast('Informe pelo menos um item com valor');return}
         if(!t.desc)t.desc=t.items[0].name;
         for(const it of t.items){if(!it.cat){const g=guess(it.name+' '+t.desc,'out')||fallback('out');it.cat=g.c;it.sub=g.s}if(!it.name)it.name=t.desc;delete it.manual;delete it.low}
@@ -1643,7 +1644,7 @@ function itemSheet(id,name){const isNew=!id;const x=id?cl(S.shop[id]):{id:uid(),
         if(isNew){const old=shopL().find(o=>!o.done&&(o.k?pRes(o.k):pRes(pKey(o.name)))===(x.k||pRes(pKey(x.name))));if(old){toast(old.name+' já está na lista');return}shQ=''}Store.put('shop',x);closeSheet()},
       lPr(){prodSheet(p.k)},lDel(){const o=cl(S.shop[id]);Store.del('shop',id);closeSheet();toast(o.name+' removido','Desfazer',()=>Store.put('shop',o))}};if(isNew&&!x.name)setTimeout(()=>{const f=$('#lN');if(f)f.focus()},260)})}
 const shTabs=()=>`<div class="seg" style="margin:0 0 14px">${[['lista','Lista'],['comprando','Comprando'],['precos','Preços pagos']].map(([v,l])=>`<button class="${shTab===v?'on':''}" data-act="shTab" data-v="${v}">${l}</button>`).join('')}</div>`;
-V.compras=()=>`<h2 style="margin-top:18px">Compras</h2>${shTabs()}${shTab==='precos'?pricesH():shTab==='comprando'?buyingH():listH()}`;
+V.compras=()=>`<h2 style="margin-top:18px">Mercado</h2>${shTabs()}${shTab==='precos'?pricesH():shTab==='comprando'?buyingH():listH()}`;
 
 function shGroups(L){const g={};for(const x of L){const c=itCat(x),k=c.s||c.c;(g[k]=g[k]||{c:c.c,n:subName(c.s)||catName(c.c),L:[]}).L.push(x)}const ord=outCats().flatMap(c=>c.subs.map(s=>s.id));return Object.entries(g).sort((a,b)=>ord.indexOf(a[0])-ord.indexOf(b[0])).map(x=>x[1])}
 function sugs(){const inL=new Set(shopL().map(x=>x.k?pRes(x.k):pRes(pKey(x.name))));const L=Object.values(prods()).filter(p=>!inL.has(p.k));
@@ -1661,7 +1662,7 @@ function listH(){const L=shopL().filter(x=>!x.done),cart=shopL().filter(x=>x.don
   ${buysH()}
   ${g.due.length?`<h2>Está na hora de repor</h2><div style="${wrap}">${g.due.map(p=>chip(p.name,p.k,` <span class="mu xs">a cada ${Math.round(p.every)} dias, faz ${p.ago}</span>`)).join('')}</div>`:''}
   ${g.top.length?`<h2>Mais comprados</h2><div style="${wrap}">${g.top.map(p=>chip(p.name,p.k)).join('')}</div>`:''}
-  ${g.com.length?`<h2>Comuns de mercado</h2><div style="${wrap}">${g.com.map(n=>chip(n)).join('')}</div>`:''}`}
+  ${g.com.length?`<h2>Comuns de mercado</h2><div style="${wrap}">${g.com.map(n=>chip(n)).join('')}</div>`:''}${mktH()}`}
 
 function buyingH(){const L=shopL(),todo=L.filter(x=>!x.done),cart=L.filter(x=>x.done).sort((a,b)=>(b.dts||0)-(a.dts||0));const tot=r2(cart.reduce((a,x)=>a+lineTot(x),0));let dif=0,nc=0;
   const info=cart.map(x=>{const p=cmpOf(x),u=unitPr(x);if(!p||!u||u.base!==p.base)return{x};const amt=x.w?+x.wt||0:(+x.qty||1)*(x.ct>0&&x.cu?x.ct:1);dif+=(u.pr-p.last.pr)*amt;nc++;return{x,p,d:delta(u.pr,p.last.pr)}});const np=cart.filter(missOf).length;
@@ -1692,6 +1693,34 @@ function buySheet(id,bid){const B=bid&&S.buys[bid],isNew=!id;const x=id?cl(B?B.i
     root.onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.id!=='bN'){e.preventDefault();ok()}};
     root._act={bW(d){rd();x.w=+d.v;$('#bF').innerHTML=flds();re()},bOk:ok,bBack(){rd();delete x.done;Store.put('shop',x);closeSheet()},bDel(){if(B){buyItem(bid,x,true);return}const o=cl(S.shop[id]);Store.del('shop',id);closeSheet();toast(o.name+' removido','Desfazer',()=>Store.put('shop',o))}};
     setTimeout(()=>{const f=$(top?'#bN':'#bP');if(f)f.focus()},260)})}
+/* ---------- compras gerais x mercado ---------- */
+// t.grp ('g' ou 'm') é a escolha manual; sem ela, decide pelo nome do local e pela categoria com maior valor
+const MKTRE=/ (super|hiper)?mercados? (?!livre |pago )| (super|hiper)mercad| atacad| assai | sendas | carrefour | pao de acucar | sam s club | hortifruti | sacolao | acougue | quitanda | mercearia /;
+const MKTSUB=new Set(['alim-mercearia-essencial','alim-hortifruti','alim-carnes-e-peixes','alim-laticinios-e-frios','alim-doces-e-snacks','alim-bebidas-nao-alcoolicas','alim-bebida-alcoolica','casa-limpeza','casa-higiene-pessoal']);
+// contas, combustível, assinaturas e impostos já têm lugar próprio e não entram em nenhuma das duas
+const NOGRP=new Set(['mor','ass','tax','vei-combustivel','vei-ipva','vei-licenciamento','vei-multa','vei-seguro','vei-financiamento']);
+function mainSub(t){const o={};let best=null;for(const i of t.items&&t.items.length?t.items:[{cat:t.cat,sub:t.sub,amount:t.amount}]){const k=i.sub||i.cat,x=o[k]=o[k]||{c:i.cat,s:i.sub,v:0};x.v+=Math.abs(+i.amount||0);if(!best||x.v>best.v)best=x}return best||{c:t.cat,s:t.sub}}
+function grpOf(t){if(t.type!=='out'||t.linkedTo||t.fixedId||t.src==='fuel')return'';if(t.grp)return t.grp;if(t.src==='compra')return'm';const x=mainSub(t);if(NOGRP.has(x.c)||NOGRP.has(x.s))return'';
+  if(x.s==='alim-restaurante'||x.s==='alim-delivery'||x.c==='sau')return'g';if(MKTRE.test(norm((t.desc||'')+' '+(t.billName||''))))return'm';
+  let m=0,a=0;for(const i of t.items&&t.items.length?t.items:[t]){const v=Math.abs(+i.amount||0);a+=v;if(MKTSUB.has(i.sub)||(i.sub==='alim-padaria'&&t.items.length>1))m+=v}return a&&m/a>.5?'m':'g'}
+const grpRows=(m,g)=>txRows(m).filter(r=>r.kind==='out'&&grpOf(r.t)===g);
+const gTot=L=>r2(L.reduce((a,r)=>a+r.amount,0));
+function gType(t){const x=mainSub(t);return['alim','sau','casa','vei'].includes(x.c)&&x.s?{k:x.s,n:subName(x.s)||catName(x.c),c:x.c}:{k:x.c||'out',n:catName(x.c),c:x.c}}
+function gRowsH(L){let last='';return L.map(r=>{let h='';if(r.date!==last){h=(last?'</div>':'')+`<div class="day">${esc(dL(r.date))}</div><div class="list">`;last=r.date}const y=gType(r.t);
+  return h+`<button class="li" data-act="tx" data-id="${esc(r.t.id)}"><span class="cd" style="background:${catColor(y.c)}"></span><div class="grow"><div class="t">${esc(r.t.desc||y.n)}${r.n>1||r.t.parc?` <span class="mu sm">${r.t.parc?r.t.parc.k+r.k:r.k+1}/${r.t.parc?r.t.parc.n:r.n}</span>`:''}</div><div class="d">${esc([y.n,[...r.meth].filter(Boolean).join(' + '),r.t.who].filter(Boolean).join(' · '))}</div></div><b class="num${r.amount<0?' pos':''}">${r.amount<0?'+':''}${brl(Math.abs(r.amount))}</b></button>`}).join('')+(last?'</div>':'')}
+let gTipo='';
+V.gerais=()=>{const all=grpRows(month,'g'),tot=gTot(all),pv=gTot(grpRows(addM(month,-1),'g')),by={};for(const r of all){const y=gType(r.t);(by[y.k]=by[y.k]||{...y,v:0,n0:0}).v+=r.amount;by[y.k].n0++}
+  const T=Object.values(by).sort((a,b)=>b.v-a.v);const cur=by[gTipo]?gTipo:'',L=cur?all.filter(r=>gType(r.t).k===cur):all;const mx=T[0]?Math.max(1,T[0].v):1;
+  return`<h2 style="margin-top:18px">Compras gerais<span class="btns"><button class="btn sm gh" data-act="nota">Importar nota</button><button class="btn sm pri" data-act="nGasto">+ Gasto</button></span></h2>
+  <div class="card" style="margin-top:0"><div class="sm mu">Gasto em ${esc(mL(month).toLowerCase())}</div><b class="num" style="font-size:30px;font-weight:600">${brl(tot)}</b><div class="xs mu">${all.length} ${all.length===1?'compra':'compras'}${pv>0?` · em ${esc(mS(addM(month,-1)))}: ${brl(pv)}`:''}</div></div>
+  ${all.length?`<h2>Por tipo</h2><div class="list">${T.map(y=>`<button class="li" data-act="gTipo" data-v="${esc(y.k)}" aria-pressed="${cur===y.k}"${cur===y.k?' style="background:var(--s2)"':''}><span class="cd" style="background:${catColor(y.c)}"></span><div class="grow"><div class="row"><span class="t grow">${esc(y.n)} <span class="mu sm">${y.n0}</span></span><b class="num">${brl(y.v)}</b></div><div class="meter"><i style="width:${Math.max(0,y.v/mx*100)}%;background:${catColor(y.c)}"></i></div></div></button>`).join('')}</div>
+  <h2 id="gLst">${cur?esc(by[cur].n):'Todas as compras'}${cur?'<button class="btn sm gh" data-act="gTipo" data-v="">Ver todas</button>':''}</h2>${gRowsH(L)}`
+  :`<div class="empty">Nenhuma compra geral em ${esc(mL(month).toLowerCase())}.</div>`}
+  <p class="xs mu" style="margin-top:14px">Aqui entram farmácia, restaurantes, roupas, lazer e outros gastos do dia a dia, no cartão ou não. Mercado e combustível ficam nas telas ao lado. Apareceu no lugar errado? Abra o gasto e mude em “Mostrar em”.</p>`};
+// no fim da lista do mercado: quanto o mês já somou
+function mktH(){const L=grpRows(month,'m');return L.length?`<h2>Gastos de mercado</h2><button class="card tap" data-act="mktOpen" style="width:100%;border:0;text-align:left;margin:0"><div class="sm mu">${esc(mL(month))} · ${L.length} ${L.length===1?'compra':'compras'}</div><b class="num" style="font-size:20px">${brl(gTot(L))}</b></button>`:''}
+Object.assign(A,{gTipo(d){gTipo=gTipo===d.v?'':d.v;render();const h=gTipo&&$('#gLst');if(h)h.scrollIntoView({block:'start'})},mktOpen(){const L=grpRows(month,'m');sheet('Gastos de mercado',`<div class="row"><span class="grow sm mu">Total de ${esc(mL(month).toLowerCase())}</span><b class="num" style="font-size:20px">${brl(gTot(L))}</b></div>${gRowsH(L)}`)}});
+
 /* compras concluídas (col buys): {id,date,store,items,tx,nota}; tx = gasto lançado, nota = nota que já foi conferida */
 let buysAll=false;
 const buysL=()=>Object.values(S.buys).sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0));
