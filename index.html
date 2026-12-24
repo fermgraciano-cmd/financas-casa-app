@@ -97,8 +97,9 @@ label.f>span{display:block;font-size:13px;color:var(--mu);margin-bottom:4px}
 .tab{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;color:var(--mu);min-height:56px;justify-content:center}
 .tab.on{color:var(--sky)}
 .tab svg{width:22px;height:22px}
-.plus{width:54px;height:54px;border-radius:18px;background:var(--pk);color:#fff;border:0;margin:0 auto;display:grid;place-items:center;box-shadow:0 6px 18px rgba(255,92,138,.35)}
-.plus svg{width:26px;height:26px}
+.tab.add{color:#fff;font-weight:600}
+.plus{width:44px;height:40px;border-radius:14px;background:var(--pk);color:#fff;border:0;margin:0 auto;display:grid;place-items:center;box-shadow:0 6px 18px rgba(255,92,138,.35)}
+.plus svg{width:24px;height:24px}
 .scrim{position:fixed;inset:0;background:rgba(3,12,24,.6);z-index:40;display:none}
 .scrim.open{display:block}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:41;max-height:92vh;overflow:auto;background:var(--s1);border-radius:20px 20px 0 0;padding:6px 16px calc(24px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s ease;max-width:760px;margin:0 auto}
@@ -176,9 +177,9 @@ th{color:var(--mu);font-weight:500}
 <nav class="tabs"><div class="wrap">
   <button class="tab" data-go="inicio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Início</button>
   <button class="tab" data-go="extrato"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5"/></svg>Extrato</button>
-  <div><button class="plus" data-act="add" aria-label="Novo lançamento"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg></button></div>
+  <button class="tab add" data-act="add"><span class="plus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg></span>Lançar</button>
   <button class="tab" data-go="analise"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Análise</button>
-  <button class="tab" data-go="mais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>Mais</button>
+  <button class="tab" data-go="mais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>Menu</button>
 </div></nav>
 <div class="scrim" id="scrim" data-act="close"></div>
 <section class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="hd"><h3 id="shT"></h3><span id="shM" class="mpill"></span><button class="ib" data-act="close" aria-label="Fechar">✕</button></div><div id="shB"></div></section>
@@ -469,7 +470,7 @@ V.inicio=()=>{
   <div class="kpi tap" data-act="kpiGo" data-v="cartoes"><span>Faturas que vencem</span><b class="num">${brl(dueNow.reduce((a,x)=>a+x.v,0))}</b></div><div class="kpi tap" data-act="kpiGo" data-v="investimentos"><span>Investido no mês</span><b class="num">${brl(invM)}</b></div></div></section>
   ${pinH()}${pendH()}${orphH()}${dupH()}${parcH()}${linkH()}${confH()}${accsH()}${resH()}
   <h2>Faturas<button class="btn sm gh" data-go="cartoes">Abrir</button></h2>
-  ${Object.values(S.cards).length?`<div class="list">${Object.values(S.cards).filter(c=>!c.canceled||dueNow.some(x=>x.c.id===c.id&&x.v>.01)).map(c=>{const cm=openBill(c);const d=dueNow.find(x=>x.c.id===c.id);return`<button class="li" data-act="bill" data-id="${c.id}" data-cm="${d?d.cm:cm}"><span class="cd" style="background:${esc(c.color)}"></span><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${d?'Vence '+dL(d.due)+' · '+(d.v>.01&&billPaid(c.id,d.cm)>=d.v-.01?'✓ paga':d.v>.01?'a pagar':'sem valor'):'Sem fatura vencendo neste mês'} · aberta: ${brl(billTot(c.id,cm))}</div></div><b class="num">${brl(d?d.v:0)}</b></button>`}).join('')}</div>`:`<div class="card sm mu">Cadastre os cartões em <a href="#cartoes" style="color:var(--sky)">Mais › Cartões</a>.</div>`}
+  ${Object.values(S.cards).length?`<div class="list">${Object.values(S.cards).filter(c=>!c.canceled||dueNow.some(x=>x.c.id===c.id&&x.v>.01)).map(c=>{const cm=openBill(c);const d=dueNow.find(x=>x.c.id===c.id);return`<button class="li" data-act="bill" data-id="${c.id}" data-cm="${d?d.cm:cm}"><span class="cd" style="background:${esc(c.color)}"></span><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${d?'Vence '+dL(d.due)+' · '+(d.v>.01&&billPaid(c.id,d.cm)>=d.v-.01?'✓ paga':d.v>.01?'a pagar':'sem valor'):'Sem fatura vencendo neste mês'} · aberta: ${brl(billTot(c.id,cm))}</div></div><b class="num">${brl(d?d.v:0)}</b></button>`}).join('')}</div>`:`<div class="card sm mu">Cadastre os cartões em <a href="#cartoes" style="color:var(--sky)">Menu › Cartões</a>.</div>`}
   ${resumoH()}
   <h2>Orçamentos<button class="btn sm gh" data-go="analise">Ver tudo</button></h2>
   ${budRows.length?`<div class="list">${budRows.slice(0,6).map(r=>{const p=r.v/r.b*100;return`<button class="li" data-act="cat" data-id="${r.c.id}"><span class="cd" style="background:${r.c.color}"></span><div class="grow"><div class="row"><span class="t grow">${esc(r.c.name)}</span><span class="num sm" style="color:${TC[lvl(p)]}">${p.toFixed(0)}%</span></div><div class="d">${brl(r.v)} de ${brl(r.b)} · ${r.b-r.v>=0?'sobram '+brl(r.b-r.v):'passou '+brl(r.v-r.b)}</div>${meter(r.v,r.b)}</div></button>`}).join('')}</div>`:`<div class="card mu sm">Nenhum limite definido. <button class="btn sm pri" data-go="planejamento">Definir limites</button></div>`}
@@ -627,7 +628,7 @@ V.analise=()=>{
   }
   return html;
 };
-// telas de "Mais", agrupadas por assunto: [grupo, [[rota, título, descrição], …]]. Tela nova entra aqui, no grupo dela.
+// telas do Menu (rota 'mais'), agrupadas por assunto: [grupo, [[rota, título, descrição], …]]. Tela nova entra aqui, no grupo dela.
 const GROUPS=[
   ['Dinheiro',[['contas','Contas','saldos e transferências'],['cartoes','Cartões','faturas, importar fatura e vencimentos']]],
   ['Contas da casa',[['fixas','Contas fixas','aluguel, condomínio, luz… com a foto de cada uma'],['calendario','Calendário','o que vence e o que foi lançado em cada dia']]],
@@ -635,9 +636,9 @@ const GROUPS=[
   ['Planejar',[['planejamento','Planejamento','renda, limites por categoria e alertas'],['metas','Metas','objetivos, submetas e inflação'],['investimentos','Investimentos','aportes, rendimentos e CDI']]],
   ['App',[['resumo','Enviar resumo','por e-mail ou WhatsApp'],['ajustes','Ajustes','pessoas, senhas, categorias, backup']]]
 ];
-V.mais=()=>GROUPS.map(([g,L],i)=>`<h2${i?'':' style="margin-top:18px"'}>${g}</h2><div class="grid2">${L.map(([r,t,d])=>`<button class="tile" data-go="${r}"><b>${t}</b><span>${d}</span></button>`).join('')}</div>`).join('');
+V.mais=()=>`<h2 style="margin-top:18px">Menu</h2><p class="sm mu" style="margin:0">Todas as áreas do app, separadas por assunto.</p>`+GROUPS.map(([g,L])=>`<h2>${g}</h2><div class="grid2">${L.map(([r,t,d])=>`<button class="tile" data-go="${r}"><b>${t}</b><span>${d}</span></button>`).join('')}</div>`).join('');
 function crumbH(){const g=GROUPS.find(([,L])=>L.some(x=>x[0]===route));if(!g)return'';
-  return`<div class="chips crumb"><button class="chip" data-go="mais">‹ Mais</button>${g[1].length>1?g[1].map(([r,t])=>`<button class="chip ${r===route?'on':''}" data-go="${r}"${r===route?' aria-current="page"':''}>${t}</button>`).join(''):''}</div>`}
+  return`<div class="chips crumb"><button class="chip" data-go="mais">‹ Menu</button>${g[1].length>1?g[1].map(([r,t])=>`<button class="chip ${r===route?'on':''}" data-go="${r}"${r===route?' aria-current="page"':''}>${t}</button>`).join(''):''}</div>`}
 V.cartoes=()=>{const cs=actCards(),cx=Object.values(S.cards).filter(c=>c.canceled);
   return`<h2 style="margin-top:18px">Cartões<span class="btns"><button class="btn sm pri" data-act="cardEdit">Novo cartão</button></span></h2>
   ${orphCardH()}${dupH()}${parcH()}
@@ -697,7 +698,7 @@ V.ajustes=()=>{const c=cfg();
   <div class="card"><h3>Quem usa</h3><div class="g2" style="margin-top:10px">${c.people.map((p,i)=>`<input data-person="${i}" value="${esc(p)}" aria-label="Pessoa ${i+1}">`).join('')}</div><div class="row" style="margin-top:10px"><span class="sm mu grow">Neste aparelho, novos lançamentos vêm como:</span></div><div style="margin-top:6px">${whoSeg(me())}</div></div>
   <div class="card"><h3>Categorias</h3><p class="sm mu">Toque numa categoria para renomear, mudar a cor ou editar subcategorias.</p><div class="chips" style="flex-wrap:wrap">${c.cats.map(x=>`<button class="chip" data-act="catEdit" data-id="${x.id}"><span class="cd" style="display:inline-block;background:${x.color};vertical-align:-1px;margin-right:6px"></span>${esc(x.name)} (${x.subs.length})</button>`).join('')}<button class="chip on" data-act="catEdit">+ Categoria</button></div></div>
   <div class="card"><h3>Palavras-chave (${c.kw.length})</h3><p class="sm mu">Itens que contêm a palavra vão direto para a subcategoria. Vale para lançamentos manuais, CSV e PDF.</p><button class="btn sm pri" data-act="kwOpen">Ver e editar</button></div>
-  <div class="card tap" data-go="resumo"><h3>Resumo por e-mail</h3><p class="sm mu" style="margin-bottom:0">Ligar ou desligar o envio de sábado e enviar agora: fica em Mais › Enviar resumo.</p></div>
+  <div class="card tap" data-go="resumo"><h3>Resumo por e-mail</h3><p class="sm mu" style="margin-bottom:0">Ligar ou desligar o envio de sábado e enviar agora: fica em Menu › Enviar resumo.</p></div>
   ${sbUser?`<div class="card"><h3>Senhas</h3><p class="sm mu">Troque a sua senha, ou a de ${esc(outraPessoa())}, sem sair do app.</p><div class="btns"><button class="btn sm pri" data-act="pwMine">Trocar minha senha</button><button class="btn sm gh" data-act="pwOther">Trocar a senha de ${esc(outraPessoa())}</button></div></div>`:''}
   <div class="card"><h3>Dados</h3><p class="sm mu">${mode==='db'?'Os dados ficam no Supabase e aparecem para vocês dois em tempo real.'+(sbUser?' Você entrou como <b>'+esc(sbUser.email)+'</b>.':''):'Os dados estão salvos só neste navegador. Faça backup com frequência.'}</p><div class="btns">${sbUser?'<button class="btn gh" data-act="logout">Sair</button>':''}<button class="btn" data-act="backup">Copiar backup (JSON)</button><button class="btn gh" data-act="restore">Restaurar backup</button>${mode==='db'&&ls.get(LK,null)?'<button class="btn gh" data-act="migrate">Enviar dados deste aparelho para a nuvem</button>':''}</div></div>
   <div class="card" style="border:1px solid rgba(255,92,138,.4)"><h3>Zerar dados</h3><p class="sm mu">Apaga os lançamentos de um mês, ou tudo do app. Não dá para desfazer: copie o backup antes.</p><button class="btn pk" data-act="zerar">Zerar mês ou tudo</button></div>`};
@@ -755,7 +756,7 @@ function xferSheet(t){const a=accs();if(!t&&a.length<2){toast('Cadastre pelo men
 function payBill(cid,cm){const c=S.cards[cid];const rest=r2(billTot(cid,cm)-billPaid(cid,cm));
   sheet('Pagar fatura · '+c.name,`<p class="sm mu" style="margin-top:0">Fatura que vence em ${esc(dueDate(c,cm).split('-').reverse().join('/'))}: <b class="num">${brl(billTot(cid,cm))}</b></p>
   <div class="g2"><label class="f"><span>Valor pago</span><input id="pbV" data-m="2" inputmode="decimal" value="${fin(rest)}"></label><label class="f"><span>Data</span><input type="date" id="pbD" value="${defDate()}"></label></div>
-  ${accs().length?`<label class="f"><span>Pago com a conta</span><select id="pbA">${accOpts(acc0())}</select></label>`:'<p class="xs mu">Dica: cadastre suas contas em Mais › Contas para o pagamento descontar do saldo.</p>'}
+  ${accs().length?`<label class="f"><span>Pago com a conta</span><select id="pbA">${accOpts(acc0())}</select></label>`:'<p class="xs mu">Dica: cadastre suas contas em Menu › Contas para o pagamento descontar do saldo.</p>'}
   <button class="btn pri" data-act="pbOk" style="width:100%">Registrar pagamento</button>`,root=>{root._act={pbOk(){const v=num($('#pbV').value);if(!(v>0)){toast('Informe o valor');return}
     Store.put('tx',{id:uid(),type:'xfer',from:$('#pbA')?$('#pbA').value:'',card:cid,bill:cm,amount:v,date:$('#pbD').value||today(),desc:'Pagamento fatura '+c.name,who:me(),ts:Date.now()});closeSheet();toast('Fatura '+(v>=rest-.01?'paga':'paga em parte'))}}})}
 const EYE_ON='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>',EYE_OFF='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-7 0-11-7-11-7a19 19 0 0 1 5.1-5.9M9.9 5.2A9.7 9.7 0 0 1 12 5c7 0 11 7 11 7a19 19 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M1 1l22 22"/></svg>';
@@ -824,7 +825,7 @@ function editPurchase(tx,opt){opt=opt||{};
         if(!t.desc)t.desc=t.items[0].name;
         for(const it of t.items){if(!it.cat){const g=guess(it.name+' '+t.desc,'out')||fallback('out');it.cat=g.c;it.sub=g.s}if(!it.name)it.name=t.desc;delete it.manual;delete it.low}
         if(t.pays.length===1)t.pays[0].amount=tot();else if(Math.abs(payRest())>.009){toast('A soma dos pagamentos precisa bater com o total');return}
-        for(const p of t.pays){if(p.method!=='credito'){delete p.card;delete p.bill;p.n=1;if(!p.acc&&acc0())p.acc=acc0()}else if(delete p.acc,!p.card){toast('Escolha o cartão (cadastre em Mais › Cartões)');return}}
+        for(const p of t.pays){if(p.method!=='credito'){delete p.card;delete p.bill;p.n=1;if(!p.acc&&acc0())p.acc=acc0()}else if(delete p.acc,!p.card){toast('Escolha o cartão (cadastre em Menu › Cartões)');return}}
         for(const p of t.pays){if(p.method==='credito'&&p.n>1){if(!p.parts||p.parts.length!==p.n||Math.abs(p.parts.reduce((a,x)=>a+x,0)-p.amount)>.009)p.parts=splitParts(p.amount,p.n)}else delete p.parts}
         t.amount=tot();const big=t.items.slice().sort((a,b)=>b.amount-a.amount)[0];t.cat=big.cat;t.sub=big.sub;t.ts=t.ts||Date.now();
         saveTx(t,tx);closeSheet();toast(isNew?'Gasto salvo':'Alterado');const nq=pendingQueue;pendingQueue=null;const cont=()=>{if(nq)setTimeout(nq,300)};if(opt.afterSave)setTimeout(()=>opt.afterSave(t.id,cont),350);else cont()},
@@ -1199,7 +1200,7 @@ function subForm(gid,mid,sid){const o=cl(S.goals[gid]),m=o.metas.find(x=>x.id===
   sheet(isNew?'Nova submeta':'Editar submeta',`<label class="f"><span>Submeta</span><input id="sN" value="${esc(s.name)}" placeholder="Ex.: Juntar R$ 1.000 por mês"></label>
   <label class="sub" style="margin-bottom:10px"><input type="checkbox" id="sR" ${s.rec==='m'?'checked':''}><span>Repetir todo mês (juntar X por mês)</span></label>
   <div class="g2"><label class="f"><span id="sVl">${s.rec==='m'?'Valor por mês':'Valor (opcional)'}</span><input id="sV" data-m="2" inputmode="decimal" value="${fin(s.target)}"></label><label class="f"><span>Até (opcional)</span><input type="date" id="sD" value="${esc(s.due||'')}"></label></div>
-  ${Object.values(S.inv).length?`<div class="f" style="margin-bottom:12px"><span class="xs mu">Contar aportes destes investimentos (opcional)</span>${Object.values(S.inv).map(i=>`<label class="sub"><input type="checkbox" data-sinv="${i.id}" ${subInv(s).includes(i.id)?'checked':''}><span>${esc(i.name)} · ${brl(invBal(i.id).bal)}</span></label>`).join('')}<span class="xs mu">${s.rec==='m'?'Aportes do mês contam para a submeta.':'Aportes a partir de hoje contam para a submeta.'} Rendimentos não contam; o saldo do investimento soma na meta.</span></div>`:`<p class="xs mu">Cadastre investimentos em Mais › Investimentos para ligar a submeta a eles.</p>`}
+  ${Object.values(S.inv).length?`<div class="f" style="margin-bottom:12px"><span class="xs mu">Contar aportes destes investimentos (opcional)</span>${Object.values(S.inv).map(i=>`<label class="sub"><input type="checkbox" data-sinv="${i.id}" ${subInv(s).includes(i.id)?'checked':''}><span>${esc(i.name)} · ${brl(invBal(i.id).bal)}</span></label>`).join('')}<span class="xs mu">${s.rec==='m'?'Aportes do mês contam para a submeta.':'Aportes a partir de hoje contam para a submeta.'} Rendimentos não contam; o saldo do investimento soma na meta.</span></div>`:`<p class="xs mu">Cadastre investimentos em Menu › Investimentos para ligar a submeta a eles.</p>`}
   <div id="sLog">${logH()}</div>
   <div class="btns"><button class="btn pri" data-act="sOk" style="flex:1">${isNew?'Adicionar':'Salvar'}</button>${isNew?'':'<button class="btn gh" data-act="sDel">Excluir</button>'}</div>`,root=>{
     root.onchange=e=>{if(e.target.id==='sR')$('#sVl').textContent=e.target.checked?'Valor por mês':'Valor (opcional)'};
