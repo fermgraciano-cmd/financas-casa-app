@@ -42,6 +42,7 @@ Em **Mais › Mercado**. Usa as coleções `prod` (nomes e produtos juntados) e 
 - **Lista**: compartilhada, com categoria, essencial e observação por produto, compras anteriores para ver e editar, com sugestões do que está na hora de repor, dos mais comprados e de itens comuns de mercado.
 - **Importar lista**: foto pelo ChatGPT ou Claude (prompt + colar a resposta, `lista-casa-v1`) ou texto do WhatsApp colado direto, lido no próprio app. Mostra os itens para conferir antes de incluir.
 - **Comprando**: digite o preço de cada item para ver a soma e a comparação com o histórico. Sem internet, a lista fica no aparelho e é enviada quando o sinal volta. Dá para pôr no carrinho com dados faltando e completar depois.
+- **Concluir**: importar a nota depois, lançar o gasto na hora ou não lançar (`skip`). Ao lançar, por nota ou na hora, o app exige a forma de pagamento e o cartão ou conta, sem escolher sozinho quando há mais de um.
 - **Conferência com a nota**: ao concluir, a compra fica guardada. Quando a nota entra, o app mostra as diferenças e, com a confirmação, valem os valores da nota. Se o gasto já tinha sido lançado na hora, o da nota entra no lugar dele.
 
 ## Campos de valor
