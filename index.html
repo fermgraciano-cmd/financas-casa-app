@@ -1643,6 +1643,69 @@ function itemSheet(id,name){const isNew=!id;const x=id?cl(S.shop[id]):{id:uid(),
     root._act={lOk(){const n=$('#lN').value.trim();if(!n){toast('Digite o nome do produto');return}if(n!==x.name)delete x.k;x.name=n[0].toUpperCase()+n.slice(1);x.qty=num($('#lQ').value)||1;detRead(x);const q=sameProd(x);if(q)x.k=q.k;
         if(isNew){const old=shopL().find(o=>!o.done&&(o.k?pRes(o.k):pRes(pKey(o.name)))===(x.k||pRes(pKey(x.name))));if(old){toast(old.name+' já está na lista');return}shQ=''}Store.put('shop',x);closeSheet()},
       lPr(){prodSheet(p.k)},lDel(){const o=cl(S.shop[id]);Store.del('shop',id);closeSheet();toast(o.name+' removido','Desfazer',()=>Store.put('shop',o))}};if(isNew&&!x.name)setTimeout(()=>{const f=$('#lN');if(f)f.focus()},260)})}
+/* importar lista: resposta da IA (foto) ou texto solto (WhatsApp) */
+function listPrompt(ai){const cats=outCats().filter(c=>!['mor','trn','tax','ass','laz','edu'].includes(c.id)).map(c=>`- ${c.name}: ${c.subs.map(s=>s.name).join(' | ')}`).join('\n');
+  return`Vou enviar uma LISTA DE COMPRAS: foto de uma lista escrita à mão, print ou texto (por exemplo, mensagens do WhatsApp).
+Leia todos os itens e responda APENAS com um bloco JSON válido, sem texto antes ou depois, neste formato:
+
+{
+  "formato": "lista-casa-v1",
+  "itens": [
+    { "produto": "Leite", "quantidade": 1, "observacao": "", "categoria": "Categoria exata da lista", "subcategoria": "Subcategoria exata da lista", "confianca": "alta | media | baixa" }
+  ]
+}
+
+Regras:
+1. Um item para cada produto. Se a lista tiver colunas, leia todas. "Frango + carne" são dois itens.
+2. Escreva o nome por extenso, com acentos e só a primeira letra maiúscula (ex.: "PAO INTEGRAL" vira "Pão integral"). Corrija erros de escrita, mas não troque o produto nem acrescente marca que não está na lista.
+3. "quantidade" é o número de unidades. Se não estiver escrito, use 1. Peso, tamanho, marca opcional ou recado vão em "observacao" (ex.: "2 kg", "só se estiver em promoção").
+4. Produto repetido na lista entra uma vez só.
+5. Itens riscados ou já marcados como comprados ficam de fora. Ignore conversa que não seja item de compra.
+6. Não invente itens. Se não tiver certeza da leitura, escreva a melhor leitura e marque "confianca": "baixa".
+7. "categoria" e "subcategoria" devem ser EXATAMENTE uma das opções abaixo. Se não souber, use "Outros" e "Outros".
+8. ${ai==='claude'?'Não crie artefato nem arquivo':'Não use Canvas nem gere arquivo'}: responda direto no chat, num único bloco de código json.
+
+Categorias disponíveis (Categoria: subcategorias):
+${cats}`}
+const NUMW={um:1,uma:1,dois:2,duas:2,tres:3,quatro:4,cinco:5,seis:6,sete:7,oito:8,nove:9,dez:10};
+const CHAT=/^(oi+|ola|opa|e ai|bom dia|boa tarde|boa noite|ok|okay|ta|ta bom|beleza|blz|valeu|obrigad[oa]|por favor|pfv?|sim|nao|amor|vida|mor|k{2,}|(ha){2,}|segue( a)? lista|lista( de compras?| do mercado)?|(imagem|video|audio|figurinha|documento|midia) ocult[oa]|(esta )?mensagem (foi )?apagada|voce apagou (esta|essa) mensagem|chamada de .*|as mensagens .* criptografia.*)$/;
+function textItems(txt){const out=[];
+  for(let l of String(txt).replace(/[\u200e\u200f\u202a-\u202e]/g,'').split(/\r?\n/)){
+    // "[24/12/26 10:15:02] Julie: arroz" e "24/12/2026 10:15 - Julie: arroz"
+    l=l.replace(/^\s*\[\d{1,2}\/\d{1,2}(?:\/\d{2,4})?,?\s+\d{1,2}:\d{2}[^\]]*\]\s*(?:[^:]{1,40}:\s*)?/,'').replace(/^\s*\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]m)?\s+-\s+(?:[^:]{1,40}:\s*)?/i,'');
+    if(/https?:\/\//i.test(l))continue;const strike=/^\W*~[^~]+~\W*$/.test(l)||/[✅☑✔]|\[x\]/i.test(l);if(strike)continue;
+    l=l.replace(/<[^>]*>/g,' ').replace(/[*_~]/g,'').replace(/[\p{Extended_Pictographic}\ufe0f\u20e3\u200d]/gu,' ').replace(/^\s*(?:\[\s*\]|[-–—•·▪◦○●▢☐>+]|\d{1,2}\s*[.)ºª-](?=\s))\s*/u,'').trim();
+    const hd=l.match(/^([^:]{1,40}):\s*(.*)$/);if(hd)l=hd[2]; // "Mercado: arroz, feijão" fica só com os itens
+    l=l.replace(/^(?:bom dia|boa tarde|boa noite|oi+|ol[aá])(?![a-zà-ú])[\s,!.]*(?:(?:amor|vida|gente|pessoal|querid[oa])(?![a-zà-ú])[\s,!.]*)?/i,'');
+    l=l.replace(/^(?:(?:oi|amor|vida|gente),?\s+)?(?:n[aã]o (?:se )?esque[cç]e(?:r)? (?:de |do |da |o |a )?|(?:pode |consegue )?(?:comprar?|pegar?|trazer|traz|traga)\s+|(?:t[aá] |est[aá] )?(?:faltando|faltou|falta|acabou|acabando)\s+|precis(?:a|amos|o)\s+(?:de |comprar )?)/i,'');
+    for(let p of l.split(/\s*[,;+/]\s*(?!\d)|\s+e\s+(?!sal\b)/i)){p=p.replace(/^(?:e|mais|tamb[eé]m|o|a|os|as)\s+/i,'').replace(/[\s.!?…]+$/,'').trim();const n=norm(p).trim();if(!n||CHAT.test(n)||!/[a-z]{2}/.test(n)||n.split(' ').length>7)continue;
+      let q=1,obs='',m;
+      if(m=p.match(/^(\d+(?:[.,]\d+)?|meio|meia|um|uma)\s*(kg|kilos?|quilos?|g|gr|gramas?|l|litros?|ml|d[uú]zias?|bandejas?|pacotes?|pct|caixas?|cx|latas?|garrafas?|potes?|sacos?|fardos?|ma[cç]os?)\s+(?:de |do |da )?(?=\S)/i)){const u=m[2].toLowerCase(),nq=NUMW[norm(m[1]).trim()]||num(m[1]);p=p.slice(m[0].length);if(/^(pacotes?|pct|caixas?|cx|latas?|garrafas?|potes?|sacos?|bandejas?|ma)/.test(u)&&Number.isInteger(nq)&&nq>0){q=nq;obs=m[2]}else obs=m[1]+' '+m[2]}
+      else if(m=p.match(/^(\d{1,3})\s*x?\s+(?=[^\d\s])/i)){q=+m[1];p=p.slice(m[0].length)}
+      else if((m=p.match(/^(\S+)\s+(?=\S)/))&&NUMW[norm(m[1]).trim()]){q=NUMW[norm(m[1]).trim()];p=p.slice(m[0].length)}
+      else if(m=p.match(/\s*(?:\(\s*(\d{1,3})\s*x?\s*\)|\bx\s*(\d{1,3})|[-–]\s*(\d{1,3})|\b(\d{1,3})\s*x|\s(\d{1,3})\s*(?:un|und|unidades?))$/i)){q=+(m[1]||m[2]||m[3]||m[4]||m[5]);p=p.slice(0,m.index)}
+      if(m=p.match(/\s*\(([^)]+)\)\s*$/)){obs=[obs,m[1]].filter(Boolean).join(', ');p=p.slice(0,m.index)}
+      p=p.trim();if(p.length>1)out.push({name:p,qty:q||1,obs})}}
+  return out}
+function readList(txt){txt=String(txt||'').trim();let L=[];
+  if(/\{\s*"/.test(txt)||/^\s*(```|\[\s*\{)/.test(txt)){const J=parseNotes(txt);const bad=J.find(o=>o._err);if(J.some(o=>o.formato==='nota-casa-v1'))return{err:'Isso é uma nota fiscal. Use “Importar nota”.'};const its=J.flatMap(o=>Array.isArray(o.itens)?o.itens:o.produto?[o]:[]).filter(i=>i&&typeof i==='object');if(!its.length)return{err:J.length&&!bad?'A resposta não tem itens de lista de compras.':'A resposta veio incompleta. Copie o bloco inteiro e cole de novo.'};
+    L=its.map(i=>{const o={name:String(i.produto||i.descricao||'').trim(),qty:Math.max(1,Math.round(num(i.quantidade))||1),obs:String(i.observacao||'').trim(),low:/baixa/i.test(i.confianca||'')};if(i.categoria&&norm(i.categoria)!==' outros '){const m=matchCat(i.categoria,i.subcategoria,o.name,'out');o.cat=m.c;o.sub=m.s}return o}).filter(o=>o.name)}
+  else L=textItems(txt);
+  const seen=new Map(),have=new Set(shopL().filter(x=>!x.done).map(x=>x.k?pRes(x.k):pRes(pKey(x.name)))),out=[];
+  for(const o of L){const up=o.name===o.name.toUpperCase()?o.name.toLowerCase():o.name;o.name=(up[0].toUpperCase()+up.slice(1)).slice(0,80);const k=pRes(pKey(o.name));if(seen.has(k)){const a=seen.get(k);a.qty=Math.max(a.qty,o.qty);if(!a.obs)a.obs=o.obs;continue}seen.set(k,o);o.dup=have.has(k);o.on=!o.dup;out.push(o)}
+  return out.length?{L:out}:{err:'Não encontrei itens nesse texto. Escreva um por linha ou separe por vírgula.'}}
+function listImport(){sheet('Importar lista',`<div class="card" style="margin-top:0;background:var(--bg)"><h3>Por foto ou print</h3><p class="sm mu">Copie o prompt, envie com a foto da lista ao ChatGPT ou ao Claude e cole a resposta abaixo.</p><div class="btns"><button class="btn pri" data-act="liP" data-ai="chatgpt">Prompt ChatGPT</button><button class="btn pri" data-act="liP" data-ai="claude">Prompt Claude</button></div></div>
+  <div class="card" style="background:var(--bg)"><h3>Por texto do WhatsApp</h3><p class="sm mu" style="margin-bottom:0">Copie a mensagem e cole direto abaixo, sem passar pela IA. Se o texto for muito bagunçado, use o prompt.</p></div>
+  <label class="f"><span>Cole aqui a resposta da IA ou o texto</span><textarea id="liT" style="font-family:inherit;font-size:16px" placeholder="Arroz&#10;2 leites&#10;Frango, carne e batata"></textarea></label><div id="liE"></div><button class="btn pri" data-act="liR" style="width:100%">Ler lista</button>`,root=>{root._act={
+    liP(d){copy(listPrompt(d.ai))},liR(){const r=readList($('#liT').value);if(r.err){$('#liE').innerHTML=`<div class="warn">${esc(r.err)}</div>`;return}listReview(r.L)}}})}
+function listReview(L){const n=()=>L.filter(o=>o.on&&o.name.trim()).length,lbl=()=>n()?`Pôr ${n()} ${n()>1?'itens':'item'} na lista`:'Nenhum item marcado';
+  const cat=o=>{const c=itCat(o);return subName(c.s)||catName(c.c)};
+  sheet('Confira a lista',`<p class="sm mu" style="margin-top:0">${L.length} ${L.length>1?'itens lidos':'item lido'}. Corrija o que precisar e desmarque o que não quer.${L.some(o=>o.low)?' A borda rosa marca leitura duvidosa.':''}</p>${L.map((o,i)=>`<div class="row" style="gap:8px;margin-bottom:10px;align-items:flex-start${o.low?';border-left:3px solid var(--pk);padding-left:6px':''}"><input type="checkbox" data-li="${i}" data-f="on"${o.on?' checked':''} aria-label="Incluir ${esc(o.name)}" style="width:24px;height:24px;min-height:0;margin-top:10px;flex:none;accent-color:var(--gr)"><div class="grow"><input data-li="${i}" data-f="name" value="${esc(o.name)}" aria-label="Produto"><div class="xs mu" style="margin-top:2px">${o.dup?'<span style="color:#ffd36b">já está na lista</span> · ':''}<span data-lc="${i}">${esc(cat(o))}</span>${o.obs?' · '+esc(o.obs):''}</div></div><input data-li="${i}" data-f="qty" inputmode="numeric" value="${o.qty}" aria-label="Quantidade" style="width:60px;flex:none;text-align:center"></div>`).join('')}<button class="btn pri" data-act="lvOk" style="width:100%">${lbl()}</button>`,root=>{
+    root.oninput=e=>{const o=L[+e.target.dataset.li],f=e.target.dataset.f;if(!o)return;if(f==='on')o.on=e.target.checked;if(f==='name')o.name=e.target.value;if(f==='qty')o.qty=parseInt(e.target.value)||1;root.querySelector('[data-act=lvOk]').textContent=lbl()};
+    root.onchange=e=>{const i=e.target.dataset.li;if(e.target.dataset.f==='name'){delete L[i].cat;delete L[i].sub;root.querySelector(`[data-lc="${i}"]`).textContent=cat(L[i])}};
+    root._act={lvOk(){const ids=[],have=new Set(L.some(o=>o.dup&&o.on)?[]:shopL().filter(x=>!x.done).map(x=>x.k?pRes(x.k):pRes(pKey(x.name))));
+      L.filter(o=>o.on&&o.name.trim()).forEach((o,i)=>{const nm=o.name.trim(),p=sameProd({name:nm}),k=p?p.k:pRes(pKey(nm));if(have.has(k))return;have.add(k);const x={id:uid()+i,name:nm[0].toUpperCase()+nm.slice(1),qty:Math.max(1,o.qty),ts:Date.now()+i,who:me()};if(p)x.k=p.k;else if(o.cat){x.cat=o.cat;x.sub=o.sub}if(o.obs)x.obs=o.obs;ids.push(x.id);Store.put('shop',x)});
+      if(!ids.length){toast('Nenhum item novo para pôr na lista');return}closeSheet();shTab='lista';render();toast(`${ids.length} ${ids.length>1?'itens':'item'} na lista`,'Desfazer',()=>ids.forEach(id=>Store.del('shop',id)))}}})}
 const shTabs=()=>`<div class="seg" style="margin:0 0 14px">${[['lista','Lista'],['comprando','Comprando'],['precos','Preços pagos']].map(([v,l])=>`<button class="${shTab===v?'on':''}" data-act="shTab" data-v="${v}">${l}</button>`).join('')}</div>`;
 V.compras=()=>`<h2 style="margin-top:18px">Mercado</h2>${shTabs()}${shTab==='precos'?pricesH():shTab==='comprando'?buyingH():listH()}`;
 
@@ -1653,7 +1716,7 @@ function sugs(){const inL=new Set(shopL().map(x=>x.k?pRes(x.k):pRes(pKey(x.name)
   const have=[...Object.values(prods()).map(p=>toks(p.name)),...shopL().map(x=>toks(x.name))];const com=COMMON.filter(n=>{const w=toks(n);return!have.some(h=>w.every(a=>h.includes(a)))}).slice(0,16);return{due,top,com}}
 function listH(){const L=shopL().filter(x=>!x.done),cart=shopL().filter(x=>x.done).length;let est=0,no=0;for(const x of L){const p=sameProd(x);if(p)est+=p.last.m.w?p.last.a:p.last.pack*(+x.qty||1);else no++}
   const hit=shQ.trim()?findProds(shQ).slice(0,6):[];const g=sugs();const chip=(n,k,x)=>`<button class="chip" data-act="shAdd" data-n="${esc(n)}"${k?` data-k="${esc(k)}"`:''}>+ ${esc(n)}${x||''}</button>`;const wrap='display:flex;flex-wrap:wrap;gap:6px';
-  return`${confH()}<div class="row" style="gap:8px"><input type="search" id="shQ" class="grow" placeholder="Adicionar produto…" value="${esc(shQ)}" autocomplete="off" enterkeyhint="done"><button class="btn pri" data-act="shAddQ">Adicionar</button></div><button class="btn sm gh" data-act="shDet" style="margin-top:8px">+ Com categoria e detalhes</button>
+  return`${confH()}<div class="row" style="gap:8px"><input type="search" id="shQ" class="grow" placeholder="Adicionar produto…" value="${esc(shQ)}" autocomplete="off" enterkeyhint="done"><button class="btn pri" data-act="shAddQ">Adicionar</button></div><div class="btns" style="margin-top:8px"><button class="btn sm gh" data-act="shImp">📷 Importar foto ou texto</button><button class="btn sm gh" data-act="shDet">+ Com detalhes</button></div>
   ${hit.length?`<div class="list" style="margin-top:8px">${hit.map(p=>`<button class="li" data-act="shAdd" data-n="${esc(p.name)}" data-k="${esc(p.k)}"><div class="grow"><div class="t">${esc(p.name)}</div><div class="d">última: ${prB(p.last.pr,p.base)} · ${esc(p.last.store)}</div></div><b>+</b></button>`).join('')}</div>`:''}
   ${cart?`<div class="info tap" data-act="shTab" data-v="comprando" style="margin-top:12px">🛒 Compra em andamento: ${cart} ${cart>1?'itens':'item'} no carrinho. <b>Continuar ›</b></div>`:''}
   ${L.length?shGroups(L).map(G=>`<div class="day">${esc(G.n)}</div><div class="list">${G.L.map(x=>{const p=sameProd(x);return`<div class="li"><span class="cd" style="background:${catColor(G.c)}"></span><div class="grow" data-act="shEdit" data-id="${x.id}" style="cursor:pointer"><div class="t">${esc(x.name)}${isEssIt(x)?' <span class="xs mu">essencial</span>':''}</div><div class="d">${x.obs?esc(x.obs)+' · ':''}${p?`última: ${prB(p.last.pr,p.base)} · ${esc(p.last.store)}`:'sem histórico ainda'}</div></div><button class="ib" style="width:36px" data-act="shQty" data-id="${x.id}" data-n="-1" aria-label="Diminuir quantidade">−</button><b class="num">${qf(x.qty||1)}</b><button class="ib" style="width:36px" data-act="shQty" data-id="${x.id}" data-n="1" aria-label="Aumentar quantidade">+</button></div>`}).join('')}</div>`).join('')
@@ -1814,7 +1877,7 @@ function measSheet(e,k){const m=e.m,small=!m.w&&m.cu!=='un'&&m.ct<1;sheet('Corri
       Store.put('tx',t);prodSheet(k)}}})}
 Object.assign(A,{shTab(d){shTab=d.v;window.scrollTo(0,0);render()},shAdd(d){shAdd(d.n,d.k);shQ='';render()},shAddQ(){shAdd(shQ);shQ='';render()},
   shQty(d){const x=cl(S.shop[d.id]||{});if(!x.id)return;const q=(+x.qty||1)+ +d.n;if(q<1){Store.del('shop',x.id);toast(x.name+' saiu da lista','Desfazer',()=>Store.put('shop',x));return}x.qty=q;Store.put('shop',x)},
-  shBuy(d){buySheet(d.id)},shEdit(d){itemSheet(d.id)},shDet(){itemSheet(null,shQ)},buyOpen(d){buyView(d.id)},buyAll(){buysAll=!buysAll;render()},confGo(d){const b=S.buys[d.b],t=S.tx[d.t];if(b&&t)confSheet(b,t)},shNew(){buySheet()},shEnd(){endSheet()},prStore(d){prStore=d.v;render()},prOpen(d){prodSheet(d.k)}});
+  shBuy(d){buySheet(d.id)},shEdit(d){itemSheet(d.id)},shDet(){itemSheet(null,shQ)},shImp(){listImport()},buyOpen(d){buyView(d.id)},buyAll(){buysAll=!buysAll;render()},confGo(d){const b=S.buys[d.b],t=S.tx[d.t];if(b&&t)confSheet(b,t)},shNew(){buySheet()},shEnd(){endSheet()},prStore(d){prStore=d.v;render()},prOpen(d){prodSheet(d.k)}});
 document.addEventListener('input',e=>{if(e.target.id==='shQ'){shQ=e.target.value;render()}if(e.target.id==='prQ'){prQ=e.target.value;render()}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='shQ'){e.preventDefault();A.shAddQ()}});
 document.addEventListener('change',e=>{if(e.target.id==='shSt'){const v=e.target.value.trim();v?Store.put('shop',{id:'_s',store:v}):Store.del('shop','_s')}});

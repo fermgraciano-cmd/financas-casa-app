@@ -40,6 +40,7 @@ Em **Mais › Compras gerais**: gastos do dia a dia do mês (farmácia, restaura
 Em **Mais › Mercado**. Usa as coleções `prod` (nomes e produtos juntados) e `shop` (lista, um documento por item) e `buys` (compras concluídas) da tabela `docs`, sem mudar o banco.
 - **Preços pagos**: cada item de nota vira histórico do produto, por local, com preço por kg, litro ou unidade. O prompt da nota pede peso e tamanho da embalagem; em notas antigas o app lê o tamanho pelo nome ("500ml", "5kg", "(2x)"). Dá para corrigir a medida, renomear e juntar produtos.
 - **Lista**: compartilhada, com categoria, essencial e observação por produto, compras anteriores para ver e editar, com sugestões do que está na hora de repor, dos mais comprados e de itens comuns de mercado.
+- **Importar lista**: foto pelo ChatGPT ou Claude (prompt + colar a resposta, `lista-casa-v1`) ou texto do WhatsApp colado direto, lido no próprio app. Mostra os itens para conferir antes de incluir.
 - **Comprando**: digite o preço de cada item para ver a soma e a comparação com o histórico. Sem internet, a lista fica no aparelho e é enviada quando o sinal volta. Dá para pôr no carrinho com dados faltando e completar depois.
 - **Conferência com a nota**: ao concluir, a compra fica guardada. Quando a nota entra, o app mostra as diferenças e, com a confirmação, valem os valores da nota. Se o gasto já tinha sido lançado na hora, o da nota entra no lugar dele.
 
