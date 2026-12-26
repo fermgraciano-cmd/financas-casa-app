@@ -6,6 +6,7 @@
 //     Pix, débito, boleto e entradas: do dia 1 do mês até hoje. Só envia se estiver ligado nos Ajustes.
 //  {"so_texto":true} devolve o texto (para o WhatsApp) sem enviar e-mail.
 //  2) Manual: o app chama com o login do usuário e {"modo":"manual","de":"AAAA-MM-DD","ate":"AAAA-MM-DD"}.
+//     Se o período vai até hoje e cobre a semana inteira, também abre com o destaque da semana.
 // Segredos (Supabase > Edge Functions > Secrets): BREVO_API_KEY e MAIL_FROM.
 // O segredo do agendamento fica na tabela app_secrets (RLS sem políticas: só o banco e a função leem).
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -81,6 +82,9 @@ function limitesSemana(hoje: string) {
   const ate = new Date(hoje + "T12:00:00Z").getUTCDay() === 6 ? minusDays(hoje, 1) : hoje;
   return { de: minusDays(ate, 6), ate };
 }
+
+// o destaque da semana entra no resumo semanal e no envio manual que vai até hoje e cobre a semana inteira
+const mostraSemana = (semanal: boolean, de: string, ate: string, hoje: string) => semanal || (ate === hoje && de <= limitesSemana(hoje).de);
 
 // o que foi comprado na semana, pela data da compra e pelo valor cheio (parcelado também);
 // parcelas de compras antigas não entram: elas aparecem nas faturas
@@ -254,7 +258,7 @@ Deno.serve(async (req) => {
     const sel = selecionar(m, cards, de, ate, auto);
     const periodo = auto ? `resumo de ${dBR(ate)}` : `${dBR(de)} a ${dBR(ate)}`;
     const cats = (rows || []).find((r: any) => r.col === "cfg" && Array.isArray(r.data?.cats))?.data.cats || [];
-    const lim = limitesSemana(ate), semana = auto ? gastosDaSemana(txs, cards, cats, lim.de, lim.ate) : null;
+    const lim = limitesSemana(ate), semana = mostraSemana(auto, de, ate, hojeBR()) ? gastosDaSemana(txs, cards, cats, lim.de, lim.ate) : null;
     const { html, texto } = gerar(sel, periodo, auto, semana);
     if (body.so_texto) return json({ ok: true, texto });
     if (!key || !from) return json({ erro: "O envio de e-mail ainda não foi configurado (falta BREVO_API_KEY ou MAIL_FROM nos segredos do Supabase)." }, 503);
