@@ -1,6 +1,7 @@
 // Resumo de entradas e gastos por e-mail (Brevo, plano grátis: 300 e-mails/dia).
 // Dois usos:
 //  1) Automático aos sábados: o pg_cron chama com o cabeçalho x-cron-secret e {"modo":"semanal"}.
+//     Primeiro, em destaque, só o que foi comprado na semana, por categoria. Depois:
 //     Cartões: a fatura aberta de cada um (e a anterior, se fechou nesta semana, com o subtotal dela).
 //     Pix, débito, boleto e entradas: do dia 1 do mês até hoje. Só envia se estiver ligado nos Ajustes.
 //  {"so_texto":true} devolve o texto (para o WhatsApp) sem enviar e-mail.
@@ -69,6 +70,54 @@ function montar(txs: any[], cards: Record<string, any>) {
   return { fat, outros, entradas };
 }
 
+type Gasto = { data: string; nome: string; valor: number; onde: string; pago: string };
+type Grupo = { nome: string; cor: string; valor: number; subs: Record<string, number> };
+type Semana = { de: string; ate: string; total: number; anterior: number; gastos: Gasto[]; grupos: Grupo[]; ultimo: string };
+const METODOS: Record<string, string> = { pix: "Pix", credito: "Crédito", debito: "Débito", dinheiro: "Dinheiro", transf: "Transferência", boleto: "Boleto" };
+
+// a semana do resumo: no sábado, os 7 dias fechados de sábado a sexta (o e-mail sai de manhã, com o sábado ainda
+// começando; assim nenhum dia fica de fora nem conta duas vezes). Nos outros dias, os últimos 7 dias com hoje.
+function limitesSemana(hoje: string) {
+  const ate = new Date(hoje + "T12:00:00Z").getUTCDay() === 6 ? minusDays(hoje, 1) : hoje;
+  return { de: minusDays(ate, 6), ate };
+}
+
+// o que foi comprado na semana, pela data da compra e pelo valor cheio (parcelado também);
+// parcelas de compras antigas não entram: elas aparecem nas faturas
+function gastosDaSemana(txs: any[], cards: Record<string, any>, cats: any[], de: string, ate: string): Semana {
+  const gastos: Gasto[] = [], grupos: Record<string, Grupo> = {};
+  const antDe = minusDays(de, 7), antAte = minusDays(de, 1);
+  let anterior = 0, ultimo = "";
+  for (const t of txs) {
+    if (!t || t.type !== "out" || t.linkedTo || !t.date || t.date > ate) continue;
+    const dp = String(t.desc || "").match(/parcela\s*(\d+)\s*\/\s*\d+/i);
+    if (t.parc?.k > 1 || (dp && +dp[1] > 1)) continue;
+    if (t.date > ultimo) ultimo = t.date;
+    if (t.date < antDe) continue;
+    const pays = Array.isArray(t.pays) && t.pays.length ? t.pays : [{ amount: t.amount, n: 1 }];
+    const valor = Math.round(pays.reduce((a: number, p: any) => a + (+p.amount || 0), 0) * 100) / 100;
+    if (t.date <= antAte) { anterior += valor; continue; }
+    const itens = Array.isArray(t.items) && t.items.length ? t.items : [{ amount: valor, cat: t.cat, sub: t.sub }];
+    const tot = itens.reduce((a: number, i: any) => a + (+i.amount || 0), 0);
+    const nomes = new Set<string>();
+    itens.forEach((i: any) => {
+      const c = cats.find((x) => x.id === (i.cat || t.cat)), sb = (c?.subs || []).find((x: any) => x.id === (i.sub || t.sub));
+      const nome = c?.name || "Sem categoria", v = tot ? valor * (+i.amount || 0) / tot : valor / itens.length;
+      const g = grupos[nome] = grupos[nome] || { nome, cor: /^#[0-9a-f]{3,8}$/i.test(c?.color || "") ? c.color : "#6b7280", valor: 0, subs: {} };
+      g.valor += v;
+      if (sb?.name) g.subs[sb.name] = (g.subs[sb.name] || 0) + v;
+      nomes.add(sb?.name || nome);
+    });
+    const pago = pays.map((p: any) => {
+      const n = Math.max(1, +p.n || 1), c = p.method === "credito" && cards[p.card]?.name;
+      return (c || METODOS[p.method] || "Outro") + (n > 1 ? ` em ${n}x` : "");
+    });
+    gastos.push({ data: t.date, nome: t.desc || "Gasto", valor, onde: [...nomes].join(", "), pago: [...new Set(pago)].join(" + ") });
+  }
+  gastos.sort((a, b) => a.data.localeCompare(b.data));
+  return { de, ate, total: gastos.reduce((a, x) => a + x.valor, 0), anterior, gastos, grupos: Object.values(grupos).sort((a, b) => b.valor - a.valor), ultimo };
+}
+
 // escolhe o que entra no resumo
 function selecionar(m: ReturnType<typeof montar>, cards: Record<string, any>, de: string, ate: string, semanal: boolean) {
   const dentro = (d: string) => d >= de && d <= ate;
@@ -107,11 +156,54 @@ function tabela(titulo: string, col2: string, L: Linha[], cor: string, rodape?: 
 }
 const partes = (L: Linha[]) => { const p = soma(L.filter((x) => x.parc)); return p ? `à vista ${brl(soma(L) - p)} · parcelas ${brl(p)}` : ""; };
 
-function gerar(sel: ReturnType<typeof selecionar>, periodo: string, semanal: boolean) {
+const dCurta = (d: string) => dBR(d).slice(0, 5);
+const subsDe = (g: Grupo) => Object.entries(g.subs).sort((a, b) => b[1] - a[1]);
+const comparar = (s: Semana) => {
+  if (s.anterior <= 0) return "";
+  const d = Math.round((s.total - s.anterior) * 100) / 100;
+  return d === 0 ? "Igual à semana anterior" : `${brl(Math.abs(d))} a ${d > 0 ? "mais" : "menos"} que na semana anterior (${brl(s.anterior)})`;
+};
+const semGastos = (s: Semana) => "Nenhum gasto lançado com data desta semana." + (s.ultimo ? ` O último lançado no app é de ${dBR(s.ultimo)}.` : "");
+
+function destaqueHtml(s: Semana) {
+  const pct = (g: Grupo) => (s.total > 0 ? Math.max(0, Math.min(100, Math.round((g.valor / s.total) * 100))) : 0);
+  const td = "padding:7px 0;border-bottom:1px solid #dbeafe;font-size:14px;vertical-align:top";
+  const sub = "margin:18px 0 4px;font-size:15px;color:#1e3a8a";
+  return `<div style="max-width:600px;margin:16px 0 0;padding:18px 20px;background:#eff6ff;border:2px solid #2563eb;border-radius:12px">
+    <div style="font-size:14px;font-weight:bold;color:#1e3a8a">Gastos só desta semana · ${dCurta(s.de)} a ${dCurta(s.ate)}</div>
+    <div style="font-size:34px;line-height:1.2;font-weight:bold;margin:4px 0">${brl(s.total)}</div>
+    ${s.gastos.length && comparar(s) ? `<div style="font-size:14px;color:#374151">${comparar(s)}</div>` : ""}
+    ${!s.gastos.length ? `<div style="font-size:14px;color:#374151">${semGastos(s)}</div>` : `<h3 style="${sub}">Onde foi gasto</h3>
+    ${s.grupos.map((g) => `<table role="presentation" style="border-collapse:collapse;width:100%;margin:10px 0 0"><tr><td style="padding:0;font-size:15px;font-weight:bold">${esc(g.nome)}</td><td style="padding:0;font-size:15px;font-weight:bold;text-align:right;white-space:nowrap">${brl(g.valor)} <span style="font-weight:normal;color:#4b5563">· ${pct(g)}%</span></td></tr></table>
+    <div style="background:#dbeafe;border-radius:4px;height:8px;margin:4px 0"><div style="background:${g.cor};border-radius:4px;height:8px;width:${pct(g)}%"></div></div>
+    ${subsDe(g).length ? `<div style="font-size:13px;color:#4b5563">${subsDe(g).map(([n, v]) => `${esc(n)} ${brl(v)}`).join(" · ")}</div>` : ""}`).join("")}
+    <h3 style="${sub}">Compras da semana</h3>
+    <table style="border-collapse:collapse;width:100%"><tbody>${s.gastos.map((x) => `<tr><td style="${td};white-space:nowrap;padding-right:10px">${dCurta(x.data)}</td><td style="${td}">${esc(x.nome)}<div style="font-size:12px;color:#4b5563">${esc(x.onde)} · ${esc(x.pago)}</div></td><td style="${td};text-align:right;white-space:nowrap;padding-left:10px">${brl(x.valor)}</td></tr>`).join("")}</tbody></table>
+    <p style="font-size:12px;color:#4b5563;margin:12px 0 0">Conta pela data da compra. Compra parcelada entra com o valor total; parcelas de compras antigas ficam só nas faturas, abaixo.</p>`}
+  </div>
+  <h2 style="font-size:18px;margin:32px 0 0">Faturas e mês</h2>`;
+}
+
+function destaqueTexto(s: Semana) {
+  let o = `*GASTOS SÓ DESTA SEMANA (${dCurta(s.de)} a ${dCurta(s.ate)}): ${brl(s.total)}*\n`;
+  if (!s.gastos.length) return o + semGastos(s) + "\n\n*Faturas e mês*\n";
+  if (comparar(s)) o += `_${comparar(s)}_\n`;
+  o += "\n*Onde foi gasto*\n" + s.grupos.map((g) => `• ${g.nome}: ${brl(g.valor)}${subsDe(g).length ? ` (${subsDe(g).map(([n, v]) => `${n} ${brl(v)}`).join(", ")})` : ""}\n`).join("") + "\n*Compras da semana*\n";
+  let usado = 0;
+  for (let i = 0; i < s.gastos.length; i++) {
+    const x = s.gastos[i], l = `${dCurta(x.data)} · ${x.nome} · ${brl(x.valor)} · ${x.pago}\n`;
+    if (usado + l.length > 1200) { o += `… e mais ${s.gastos.length - i} (veja no app)\n`; break; }
+    o += l; usado += l.length;
+  }
+  return o + "\n*Faturas e mês*\n";
+}
+
+function gerar(sel: ReturnType<typeof selecionar>, periodo: string, semanal: boolean, semana: Semana | null) {
   const tg = sel.faturas.reduce((a, f) => a + soma(f.itens), 0) + soma(sel.outros), te = soma(sel.entradas);
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#111827">
     <h1 style="font-size:20px;margin:0 0 4px">Finanças da casa · ${semanal ? "resumo da semana" : "resumo"}</h1>
     <p style="margin:0;color:#6b7280">${periodo}</p>
+    ${semana ? destaqueHtml(semana).replace(/R\$ /g, "R$&nbsp;") : ""}
     <ul style="font-size:15px;margin:16px 0 0;padding-left:18px">${sel.faturas.map((f) => `<li>Fatura ${esc(f.card.name || "cartão")} ${f.status === "fechou" ? "fechada" : "aberta"} (vence ${dBR(dueDate(f.card, f.cm))}): <b>${brl(soma(f.itens))}</b> · compras novas ${brl(soma(f.itens.filter((x) => !x.antiga)))} · parcelas de compras anteriores ${brl(soma(f.itens.filter((x) => x.antiga)))}</li>`).join("")}<li>Outros gastos: <b>${brl(soma(sel.outros))}</b></li><li>Entradas: <b>${brl(te)}</b></li></ul>
     ${sel.faturas.map((f) => { const nv = f.itens.filter((x) => !x.antiga), an = f.itens.filter((x) => x.antiga); return `<h2 style="font-size:18px;margin:28px 0 0;color:${f.status === "fechou" ? "#374151" : "#be123c"}">${esc(tituloFat(f))} · ${brl(soma(f.itens))}</h2>` + tabela("Compras novas", "Estabelecimento", nv, "#111827") + tabela("Parcelas de compras anteriores", "Estabelecimento", an, "#6b7280"); }).join("")}
     ${tabela(semanal ? "Outros gastos do mês (pix, débito, boleto…)" : "Outros gastos (pix, débito, boleto…)", "Estabelecimento", sel.outros, "#b45309", partes(sel.outros))}
@@ -120,7 +212,7 @@ function gerar(sel: ReturnType<typeof selecionar>, periodo: string, semanal: boo
   const m = (v: number) => brl(v);
   const sec = (t: string, L: Linha[], extra = "") => { let o = `*${t}*\n`, used = 0; for (let i = 0; i < L.length; i++) { const x = L[i], l = `${dBR(x.data).slice(0, 5)} · ${x.nome} · ${m(x.valor)}\n`; if (used + l.length > 1200) { o += `… e mais ${L.length - i} (veja no app)\n`; break; } o += l; used += l.length; } if (!L.length) o += "Nada no período.\n"; return o + (extra ? `_${extra}_\n` : "") + `*Subtotal: ${m(soma(L))}*\n\n`; };
   const topo = sel.faturas.map((f) => `• Fatura ${f.card.name || "cartão"} ${f.status === "fechou" ? "fechada" : "aberta"}: ${m(soma(f.itens))} (novas ${m(soma(f.itens.filter((x) => !x.antiga)))} · parcelas antigas ${m(soma(f.itens.filter((x) => x.antiga)))})`).concat([`• Outros gastos: ${m(soma(sel.outros))}`, `• Entradas: ${m(te)}`]).join("\n");
-  const texto = `*Finanças da casa · ${periodo}*\n${topo}\n\n` + sel.faturas.map((f) => `*${tituloFat(f)} · ${m(soma(f.itens))}*\n\n` + sec("Compras novas", f.itens.filter((x) => !x.antiga)) + sec("Parcelas de compras anteriores", f.itens.filter((x) => x.antiga))).join("") + sec("Outros gastos (pix, débito, boleto)", sel.outros, partes(sel.outros)) + sec("Entradas", sel.entradas);
+  const texto = `*Finanças da casa · ${periodo}*\n${semana ? "\n" + destaqueTexto(semana) : ""}${topo}\n\n` + sel.faturas.map((f) => `*${tituloFat(f)} · ${m(soma(f.itens))}*\n\n` + sec("Compras novas", f.itens.filter((x) => !x.antiga)) + sec("Parcelas de compras anteriores", f.itens.filter((x) => x.antiga))).join("") + sec("Outros gastos (pix, débito, boleto)", sel.outros, partes(sel.outros)) + sec("Entradas", sel.entradas);
   return { html, texto, tg, te };
 }
 
@@ -153,14 +245,17 @@ Deno.serve(async (req) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate) || de > ate) return json({ erro: "Datas inválidas." }, 400);
     }
 
-    const { data: rows, error } = await admin.from("docs").select("col,data").in("col", ["tx", "cards"]);
+    const { data: rows, error } = await admin.from("docs").select("col,data").in("col", ["tx", "cards", "cfg"]);
     if (error) throw error;
     const cards: Record<string, any> = {};
     for (const r of rows || []) if (r.col === "cards" && r.data?.id) cards[r.data.id] = r.data;
-    const m = montar((rows || []).filter((r: any) => r.col === "tx").map((r: any) => r.data), cards);
+    const txs = (rows || []).filter((r: any) => r.col === "tx").map((r: any) => r.data);
+    const m = montar(txs, cards);
     const sel = selecionar(m, cards, de, ate, auto);
-    const periodo = auto ? `semana até ${dBR(ate)} (mês desde ${dBR(de)})` : `${dBR(de)} a ${dBR(ate)}`;
-    const { html, texto } = gerar(sel, periodo, auto);
+    const periodo = auto ? `resumo de ${dBR(ate)}` : `${dBR(de)} a ${dBR(ate)}`;
+    const cats = (rows || []).find((r: any) => r.col === "cfg" && Array.isArray(r.data?.cats))?.data.cats || [];
+    const lim = limitesSemana(ate), semana = auto ? gastosDaSemana(txs, cards, cats, lim.de, lim.ate) : null;
+    const { html, texto } = gerar(sel, periodo, auto, semana);
     if (body.so_texto) return json({ ok: true, texto });
     if (!key || !from) return json({ erro: "O envio de e-mail ainda não foi configurado (falta BREVO_API_KEY ou MAIL_FROM nos segredos do Supabase)." }, 503);
 
