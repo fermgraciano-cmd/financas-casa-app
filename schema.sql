@@ -26,6 +26,8 @@ create table if not exists public.docs (
   primary key (col, id)
 );
 alter table public.docs enable row level security;
+-- projetos novos do Supabase não dão acesso automático às tabelas: libera para quem está logado (a RLS abaixo filtra só os membros)
+grant select, insert, update, delete on public.docs to authenticated;
 
 drop policy if exists "membros leem" on public.docs;
 drop policy if exists "membros inserem" on public.docs;
