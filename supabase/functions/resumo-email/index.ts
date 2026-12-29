@@ -6,6 +6,7 @@
 //     Pix, débito, boleto e entradas: do dia 1 do mês até hoje. Só envia se estiver ligado nos Ajustes.
 //  {"so_texto":true} devolve o texto (para o WhatsApp) sem enviar e-mail.
 //  2) Manual: o app chama com o login do usuário e {"modo":"manual","de":"AAAA-MM-DD","ate":"AAAA-MM-DD"}.
+//     Com "so_novos":true vai só o que foi comprado no período, sem faturas nem parcelas de compras antigas.
 // Segredos (Supabase > Edge Functions > Secrets): BREVO_API_KEY e MAIL_FROM.
 // O segredo do agendamento fica na tabela app_secrets (RLS sem políticas: só o banco e a função leem).
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -72,7 +73,7 @@ function montar(txs: any[], cards: Record<string, any>) {
 
 type Gasto = { data: string; nome: string; valor: number; onde: string; pago: string };
 type Grupo = { nome: string; cor: string; valor: number; subs: Record<string, number> };
-type Semana = { de: string; ate: string; total: number; anterior: number; gastos: Gasto[]; grupos: Grupo[]; ultimo: string };
+type Semana = { de: string; ate: string; total: number; anterior: number; gastos: Gasto[]; grupos: Grupo[]; ultimo: string; avulso?: boolean };
 const METODOS: Record<string, string> = { pix: "Pix", credito: "Crédito", debito: "Débito", dinheiro: "Dinheiro", transf: "Transferência", boleto: "Boleto" };
 
 // a semana do resumo: no sábado, os 7 dias fechados de sábado a sexta (o e-mail sai de manhã, com o sábado ainda
@@ -82,11 +83,12 @@ function limitesSemana(hoje: string) {
   return { de: minusDays(ate, 6), ate };
 }
 
-// o que foi comprado na semana, pela data da compra e pelo valor cheio (parcelado também);
+// o que foi comprado na semana (ou no período escolhido), pela data da compra e pelo valor cheio (parcelado também);
 // parcelas de compras antigas não entram: elas aparecem nas faturas
 function gastosDaSemana(txs: any[], cards: Record<string, any>, cats: any[], de: string, ate: string): Semana {
   const gastos: Gasto[] = [], grupos: Record<string, Grupo> = {};
-  const antDe = minusDays(de, 7), antAte = minusDays(de, 1);
+  const dias = Math.round((Date.parse(ate) - Date.parse(de)) / 864e5) + 1; // compara com o período anterior do mesmo tamanho
+  const antDe = minusDays(de, dias), antAte = minusDays(de, 1);
   let anterior = 0, ultimo = "";
   for (const t of txs) {
     if (!t || t.type !== "out" || t.linkedTo || !t.date || t.date > ate) continue;
@@ -158,44 +160,48 @@ const partes = (L: Linha[]) => { const p = soma(L.filter((x) => x.parc)); return
 
 const dCurta = (d: string) => dBR(d).slice(0, 5);
 const subsDe = (g: Grupo) => Object.entries(g.subs).sort((a, b) => b[1] - a[1]);
+const rotulo = (s: Semana) => (s.avulso ? "Gastos novos do período" : "Gastos só desta semana");
+const intervalo = (s: Semana) => (s.avulso ? `${dBR(s.de)} a ${dBR(s.ate)}` : `${dCurta(s.de)} a ${dCurta(s.ate)}`);
 const comparar = (s: Semana) => {
+  if (s.avulso) return ""; // o período escolhido pode ter qualquer tamanho: não há "semana anterior" para comparar
   if (s.anterior <= 0) return "";
   const d = Math.round((s.total - s.anterior) * 100) / 100;
   return d === 0 ? "Igual à semana anterior" : `${brl(Math.abs(d))} a ${d > 0 ? "mais" : "menos"} que na semana anterior (${brl(s.anterior)})`;
 };
-const semGastos = (s: Semana) => "Nenhum gasto lançado com data desta semana." + (s.ultimo ? ` O último lançado no app é de ${dBR(s.ultimo)}.` : "");
+const semGastos = (s: Semana) => `Nenhum gasto novo lançado com data ${s.avulso ? "deste período" : "desta semana"}.` + (s.ultimo ? ` O último lançado no app é de ${dBR(s.ultimo)}.` : "");
 
 function destaqueHtml(s: Semana) {
   const pct = (g: Grupo) => (s.total > 0 ? Math.max(0, Math.min(100, Math.round((g.valor / s.total) * 100))) : 0);
   const td = "padding:7px 0;border-bottom:1px solid #dbeafe;font-size:14px;vertical-align:top";
   const sub = "margin:18px 0 4px;font-size:15px;color:#1e3a8a";
   return `<div style="max-width:600px;margin:16px 0 0;padding:18px 20px;background:#eff6ff;border:2px solid #2563eb;border-radius:12px">
-    <div style="font-size:14px;font-weight:bold;color:#1e3a8a">Gastos só desta semana · ${dCurta(s.de)} a ${dCurta(s.ate)}</div>
+    <div style="font-size:14px;font-weight:bold;color:#1e3a8a">${rotulo(s)} · ${intervalo(s)}</div>
     <div style="font-size:34px;line-height:1.2;font-weight:bold;margin:4px 0">${brl(s.total)}</div>
     ${s.gastos.length && comparar(s) ? `<div style="font-size:14px;color:#374151">${comparar(s)}</div>` : ""}
     ${!s.gastos.length ? `<div style="font-size:14px;color:#374151">${semGastos(s)}</div>` : `<h3 style="${sub}">Onde foi gasto</h3>
     ${s.grupos.map((g) => `<table role="presentation" style="border-collapse:collapse;width:100%;margin:10px 0 0"><tr><td style="padding:0;font-size:15px;font-weight:bold">${esc(g.nome)}</td><td style="padding:0;font-size:15px;font-weight:bold;text-align:right;white-space:nowrap">${brl(g.valor)} <span style="font-weight:normal;color:#4b5563">· ${pct(g)}%</span></td></tr></table>
     <div style="background:#dbeafe;border-radius:4px;height:8px;margin:4px 0"><div style="background:${g.cor};border-radius:4px;height:8px;width:${pct(g)}%"></div></div>
     ${subsDe(g).length ? `<div style="font-size:13px;color:#4b5563">${subsDe(g).map(([n, v]) => `${esc(n)} ${brl(v)}`).join(" · ")}</div>` : ""}`).join("")}
-    <h3 style="${sub}">Compras da semana</h3>
+    <h3 style="${sub}">Compras ${s.avulso ? "do período" : "da semana"}</h3>
     <table style="border-collapse:collapse;width:100%"><tbody>${s.gastos.map((x) => `<tr><td style="${td};white-space:nowrap;padding-right:10px">${dCurta(x.data)}</td><td style="${td}">${esc(x.nome)}<div style="font-size:12px;color:#4b5563">${esc(x.onde)} · ${esc(x.pago)}</div></td><td style="${td};text-align:right;white-space:nowrap;padding-left:10px">${brl(x.valor)}</td></tr>`).join("")}</tbody></table>
-    <p style="font-size:12px;color:#4b5563;margin:12px 0 0">Conta pela data da compra. Compra parcelada entra com o valor total; parcelas de compras antigas ficam só nas faturas, abaixo.</p>`}
-  </div>
-  <h2 style="font-size:18px;margin:32px 0 0">Faturas e mês</h2>`;
+    <p style="font-size:12px;color:#4b5563;margin:12px 0 0">Conta pela data da compra. Compra parcelada entra com o valor total; parcelas de compras antigas ${s.avulso ? "não entram aqui" : "ficam só nas faturas, abaixo"}.</p>`}
+  </div>${s.avulso ? "" : `
+  <h2 style="font-size:18px;margin:32px 0 0">Faturas e mês</h2>`}`;
 }
 
 function destaqueTexto(s: Semana) {
-  let o = `*GASTOS SÓ DESTA SEMANA (${dCurta(s.de)} a ${dCurta(s.ate)}): ${brl(s.total)}*\n`;
-  if (!s.gastos.length) return o + semGastos(s) + "\n\n*Faturas e mês*\n";
+  const fim = s.avulso ? "" : "\n*Faturas e mês*\n";
+  let o = `*${rotulo(s).toUpperCase()} (${intervalo(s)}): ${brl(s.total)}*\n`;
+  if (!s.gastos.length) return o + semGastos(s) + "\n" + fim;
   if (comparar(s)) o += `_${comparar(s)}_\n`;
-  o += "\n*Onde foi gasto*\n" + s.grupos.map((g) => `• ${g.nome}: ${brl(g.valor)}${subsDe(g).length ? ` (${subsDe(g).map(([n, v]) => `${n} ${brl(v)}`).join(", ")})` : ""}\n`).join("") + "\n*Compras da semana*\n";
+  o += "\n*Onde foi gasto*\n" + s.grupos.map((g) => `• ${g.nome}: ${brl(g.valor)}${subsDe(g).length ? ` (${subsDe(g).map(([n, v]) => `${n} ${brl(v)}`).join(", ")})` : ""}\n`).join("") + `\n*Compras ${s.avulso ? "do período" : "da semana"}*\n`;
   let usado = 0;
   for (let i = 0; i < s.gastos.length; i++) {
     const x = s.gastos[i], l = `${dCurta(x.data)} · ${x.nome} · ${brl(x.valor)} · ${x.pago}\n`;
-    if (usado + l.length > 1200) { o += `… e mais ${s.gastos.length - i} (veja no app)\n`; break; }
+    if (usado + l.length > (s.avulso ? 3000 : 1200)) { o += `… e mais ${s.gastos.length - i} (veja no app)\n`; break; }
     o += l; usado += l.length;
   }
-  return o + "\n*Faturas e mês*\n";
+  return o + fim;
 }
 
 function gerar(sel: ReturnType<typeof selecionar>, periodo: string, semanal: boolean, semana: Semana | null) {
@@ -214,6 +220,14 @@ function gerar(sel: ReturnType<typeof selecionar>, periodo: string, semanal: boo
   const topo = sel.faturas.map((f) => `• Fatura ${f.card.name || "cartão"} ${f.status === "fechou" ? "fechada" : "aberta"}: ${m(soma(f.itens))} (novas ${m(soma(f.itens.filter((x) => !x.antiga)))} · parcelas antigas ${m(soma(f.itens.filter((x) => x.antiga)))})`).concat([`• Outros gastos: ${m(soma(sel.outros))}`, `• Entradas: ${m(te)}`]).join("\n");
   const texto = `*Finanças da casa · ${periodo}*\n${semana ? "\n" + destaqueTexto(semana) : ""}${topo}\n\n` + sel.faturas.map((f) => `*${tituloFat(f)} · ${m(soma(f.itens))}*\n\n` + sec("Compras novas", f.itens.filter((x) => !x.antiga)) + sec("Parcelas de compras anteriores", f.itens.filter((x) => x.antiga))).join("") + sec("Outros gastos (pix, débito, boleto)", sel.outros, partes(sel.outros)) + sec("Entradas", sel.entradas);
   return { html, texto, tg, te };
+}
+
+// só os gastos novos do período escolhido
+function gerarNovos(s: Semana) {
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#111827">
+    <h1 style="font-size:20px;margin:0 0 4px">Finanças da casa · gastos novos</h1>
+    ${destaqueHtml(s).replace(/R\$ /g, "R$&nbsp;")}</div>`;
+  return { html, texto: `*Finanças da casa*\n\n${destaqueTexto(s)}` };
 }
 
 Deno.serve(async (req) => {
@@ -255,7 +269,8 @@ Deno.serve(async (req) => {
     const periodo = auto ? `resumo de ${dBR(ate)}` : `${dBR(de)} a ${dBR(ate)}`;
     const cats = (rows || []).find((r: any) => r.col === "cfg" && Array.isArray(r.data?.cats))?.data.cats || [];
     const lim = limitesSemana(ate), semana = auto ? gastosDaSemana(txs, cards, cats, lim.de, lim.ate) : null;
-    const { html, texto } = gerar(sel, periodo, auto, semana);
+    const novos = !auto && body.so_novos === true;
+    const { html, texto } = novos ? gerarNovos({ ...gastosDaSemana(txs, cards, cats, de, ate), avulso: true }) : gerar(sel, periodo, auto, semana);
     if (body.so_texto) return json({ ok: true, texto });
     if (!key || !from) return json({ erro: "O envio de e-mail ainda não foi configurado (falta BREVO_API_KEY ou MAIL_FROM nos segredos do Supabase)." }, 503);
 
@@ -265,7 +280,7 @@ Deno.serve(async (req) => {
     const r = await fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
       headers: { "api-key": key, "Content-Type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ sender: { name: "Finanças da casa", email: from }, to, subject: `Resumo financeiro · ${auto ? "semana até " + dBR(ate) : periodo}`, htmlContent: html }),
+      body: JSON.stringify({ sender: { name: "Finanças da casa", email: from }, to, subject: `${novos ? "Gastos novos" : "Resumo financeiro"} · ${auto ? "semana até " + dBR(ate) : periodo}`, htmlContent: html }),
     });
     if (!r.ok) return json({ erro: "O serviço de e-mail recusou: " + (await r.text()).slice(0, 300) }, 502);
     return json({ ok: true, enviados: to.length });
