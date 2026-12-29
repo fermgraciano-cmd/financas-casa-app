@@ -961,7 +961,7 @@ function prePay(r){const p=r.tx.pays[0],o=buyOf({...r.tx,amount:p.amount}),old=o
   if(!p.method||(p.method==='credito'?!p.card:!p.acc&&accs().length>1))r.warn.push(p.method==='credito'?'Escolha em qual cartão foi a compra, em Pagamento.':'Escolha como a compra foi paga, em Pagamento.')}
 function notaSheet(){
   sheet('Colar nota da IA',`<p class="sm mu" style="margin-top:0">Cole a resposta inteira do ChatGPT ou do Claude. Se tiver mais de uma nota, cole todas: o app abre uma por vez.</p><textarea id="nJson" placeholder='{ "formato": "nota-casa-v1", ... }'></textarea><div class="btns" style="margin-top:10px"><button class="btn pri" data-act="nRead" style="flex:1">Ler nota</button><button class="btn gh" data-act="copyPrompt" data-ai="chatgpt">Prompt ChatGPT</button><button class="btn gh" data-act="copyPrompt" data-ai="claude">Prompt Claude</button></div><div class="f" style="margin-top:12px"><span>Foto ou PDF da nota para guardar no app (opcional)</span><label class="btn sm gh" style="display:inline-flex;align-items:center;width:max-content">📎 Escolher arquivo<input type="file" id="nF" accept="image/*,application/pdf" multiple hidden></label><span class="xs mu" id="rcS" style="margin-left:8px"></span></div><div id="nErr"></div>`,root=>{const hold={rcpt:[]};root.onchange=e=>{if(e.target.id==='nF'){[...e.target.files].forEach(f=>uploadRcpt(f,hold,null))}};
-    root._act={nRead(){const arr=parseNotes($('#nJson').value);if(!arr.length){$('#nErr').innerHTML='<div class="warn">Não encontrei nenhum JSON no texto colado.</div>';return}
+    root._act={nRead(){const all=parseNotes($('#nJson').value),arr=all.filter(n=>n.data!=='AAAA-MM-DD');if(all.length&&!arr.length){$('#nErr').innerHTML='<div class="warn">Você colou o prompt, não a resposta. Envie o prompt com a foto ao ChatGPT ou ao Claude, copie a resposta dele e cole aqui.</div>';return}if(!arr.length){$('#nErr').innerHTML='<div class="warn">Não encontrei nenhum JSON no texto colado.</div>';return}
       const res=arr.map(noteToTx);const bad=res.filter(r=>r.err);if(bad.length===res.length){$('#nErr').innerHTML=`<div class="warn">${esc(bad[0].err)}</div>`;return}
       const queue=res.filter(r=>r.tx);if(hold.rcpt.length&&queue[0])queue[0].tx.rcpt=hold.rcpt.slice();const next=()=>{const r=queue.shift();if(!r)return;prePay(r);editPurchase(r.tx,{isNew:true,title:`Nota: ${r.tx.desc}${queue.length?` (+${queue.length})`:''}`,warn:r.warn,afterSave:(id,cont)=>confAfter(id,()=>S.tx[id]&&S.tx[id].link?cont():offerLink(id,{},cont))});if(queue.length)pendingQueue=next};next()}};
   });
@@ -1655,12 +1655,15 @@ function itemSheet(id,name){const isNew=!id;const x=id?cl(S.shop[id]):{id:uid(),
 /* importar lista: resposta da IA (foto) ou texto solto (WhatsApp) */
 function listPrompt(ai){const cats=outCats().filter(c=>!['mor','trn','tax','ass','laz','edu'].includes(c.id)).map(c=>`- ${c.name}: ${c.subs.map(s=>s.name).join(' | ')}`).join('\n');
   return`Vou enviar uma LISTA DE COMPRAS: foto de uma lista escrita à mão, print ou texto (por exemplo, mensagens do WhatsApp).
-Leia todos os itens e responda APENAS com um bloco JSON válido, sem texto antes ou depois, neste formato:
+Leia todos os itens. Sua resposta inteira deve ser UM ÚNICO bloco de código JSON, que eu vou copiar pelo botão de copiar e colar num aplicativo. Não escreva nada antes nem depois do bloco: sem saudação, explicação, comentário ou pergunta. Não repita este pedido.
+
+Modelo (só mostra os campos; troque tudo pelos itens da minha lista e não devolva o modelo):
 
 {
   "formato": "lista-casa-v1",
+  "total_itens": 0,
   "itens": [
-    { "produto": "Leite", "quantidade": 1, "observacao": "", "categoria": "Categoria exata da lista", "subcategoria": "Subcategoria exata da lista", "confianca": "alta | media | baixa" }
+    { "produto": "NOME DO PRODUTO", "quantidade": 1, "observacao": "", "categoria": "Categoria exata da lista", "subcategoria": "Subcategoria exata da lista", "confianca": "alta | media | baixa" }
   ]
 }
 
@@ -1672,10 +1675,13 @@ Regras:
 5. Itens riscados ou já marcados como comprados ficam de fora. Ignore conversa que não seja item de compra.
 6. Não invente itens. Se não tiver certeza da leitura, escreva a melhor leitura e marque "confianca": "baixa".
 7. "categoria" e "subcategoria" devem ser EXATAMENTE uma das opções abaixo. Se não souber, use "Outros" e "Outros".
-8. ${ai==='claude'?'Não crie artefato nem arquivo':'Não use Canvas nem gere arquivo'}: responda direto no chat, num único bloco de código json.
+8. "total_itens" é quantos itens você colocou em "itens". Antes de responder, confira linha por linha e coluna por coluna se não faltou nenhum.
+9. ${ai==='claude'?'Não crie artefato nem arquivo':'Não use Canvas nem gere arquivo'}: responda direto no chat, com todos os itens no mesmo bloco de código json, um item por linha.
 
 Categorias disponíveis (Categoria: subcategorias):
-${cats}`}
+${cats}
+
+Lembrete: responda só com o bloco de código, começando em { e terminando em }.`}
 const NUMW={um:1,uma:1,dois:2,duas:2,tres:3,quatro:4,cinco:5,seis:6,sete:7,oito:8,nove:9,dez:10};
 const CHAT=/^(oi+|ola|opa|e ai|bom dia|boa tarde|boa noite|ok|okay|ta|ta bom|beleza|blz|valeu|obrigad[oa]|por favor|pfv?|sim|nao|amor|vida|mor|k{2,}|(ha){2,}|segue( a)? lista|lista( de compras?| do mercado)?|(imagem|video|audio|figurinha|documento|midia) ocult[oa]|(esta )?mensagem (foi )?apagada|voce apagou (esta|essa) mensagem|chamada de .*|as mensagens .* criptografia.*)$/;
 function textItems(txt){const out=[];
@@ -1696,20 +1702,30 @@ function textItems(txt){const out=[];
       if(m=p.match(/\s*\(([^)]+)\)\s*$/)){obs=[obs,m[1]].filter(Boolean).join(', ');p=p.slice(0,m.index)}
       p=p.trim();if(p.length>1)out.push({name:p,qty:q||1,obs})}}
   return out}
-function readList(txt){txt=String(txt||'').trim();let L=[];
-  if(/\{\s*"/.test(txt)||/^\s*(```|\[\s*\{)/.test(txt)){const J=parseNotes(txt);const bad=J.find(o=>o._err);if(J.some(o=>o.formato==='nota-casa-v1'))return{err:'Isso é uma nota fiscal. Use “Importar nota”.'};const its=J.flatMap(o=>Array.isArray(o.itens)?o.itens:o.produto?[o]:[]).filter(i=>i&&typeof i==='object');if(!its.length)return{err:J.length&&!bad?'A resposta não tem itens de lista de compras.':'A resposta veio incompleta. Copie o bloco inteiro e cole de novo.'};
+// lê item por item, para aproveitar resposta cortada ou com JSON quebrado
+function looseItems(txt){return txt.split(/"produto"\s*:/).slice(1).map(c=>{const m=c.match(/^\s*"((?:[^"\\]|\\.)*)"/);if(!m)return null;const f=k=>{const x=c.match(new RegExp('"'+k+'"\\s*:\\s*"(.*?)"\\s*(?:[,}\\n]|$)'));return x?x[1]:''};const q=c.match(/"quantidade"\s*:\s*"?([\d.,]+)/);
+  return{produto:m[1].replace(/\\(.)/g,'$1'),quantidade:q?q[1]:1,observacao:f('observacao'),categoria:f('categoria'),subcategoria:f('subcategoria'),confianca:f('confianca')}}).filter(Boolean)}
+function readList(txt){txt=String(txt||'').trim();let L=[],warn='';const isPrompt=/LISTA DE COMPRAS: foto de uma lista/.test(txt);const PE='Você colou o prompt, não a resposta. Envie o prompt com a foto ao ChatGPT ou ao Claude, copie a resposta dele e cole aqui.';
+  const js=txt.replace(/[\u201c\u201d\u201e\u201f\u2033]/g,'"').replace(/[\u00a0\u2007\u202f]/g,' ').replace(/[\u200b-\u200f\ufeff]/g,'');
+  if(/"(produto|itens|formato)"\s*:/.test(js)){if(/"formato"\s*:\s*"nota-casa-v1"/.test(js))return{err:'Isso é uma nota fiscal. Use “Importar nota”.'};
+    // o exemplo que vem dentro do prompt não é item da lista
+    const real=i=>i&&typeof i==='object'&&!/^categoria exata/i.test(i.categoria||'')&&i.produto!=='NOME DO PRODUTO'&&!/\|/.test(i.confianca||'');const J=parseNotes(js),loose=looseItems(js).filter(real);let its=J.flatMap(o=>Array.isArray(o.itens)?o.itens:o.produto?[o]:[]).filter(real);const broken=its.length<loose.length||!/"itens"\s*:/.test(js);if(its.length<loose.length)its=loose;
+    if(!its.length)return{err:isPrompt?PE:J.length&&!J.some(o=>o._err)?'A resposta não tem itens de lista de compras.':'A resposta veio incompleta. Copie o bloco inteiro e cole de novo.'};
+    const tm=[...js.matchAll(/"total_itens"\s*:\s*"?(\d+)/g)],tot=tm.length?+tm[tm.length-1][1]:0;
+    if(tot>its.length)warn=`A IA leu ${tot} itens, mas só ${its.length} chegaram aqui. A cópia deve ter vindo cortada: volte, copie a resposta inteira e cole de novo.`;else if(broken&&tot!==its.length)warn=`A resposta parece cortada ou com erro. Consegui ler ${its.length} ${its.length>1?'itens':'item'}: confira se não falta nenhum no começo ou no fim.`;
     L=its.map(i=>{const o={name:String(i.produto||i.descricao||'').trim(),qty:Math.max(1,Math.round(num(i.quantidade))||1),obs:String(i.observacao||'').trim(),low:/baixa/i.test(i.confianca||'')};if(i.categoria&&norm(i.categoria)!==' outros '){const m=matchCat(i.categoria,i.subcategoria,o.name,'out');o.cat=m.c;o.sub=m.s}return o}).filter(o=>o.name)}
+  else if(isPrompt)return{err:PE};
   else L=textItems(txt);
   const seen=new Map(),have=new Set(shopL().filter(x=>!x.done).map(x=>x.k?pRes(x.k):pRes(pKey(x.name)))),out=[];
   for(const o of L){const up=o.name===o.name.toUpperCase()?o.name.toLowerCase():o.name;o.name=(up[0].toUpperCase()+up.slice(1)).slice(0,80);const k=pRes(pKey(o.name));if(seen.has(k)){const a=seen.get(k);a.qty=Math.max(a.qty,o.qty);if(!a.obs)a.obs=o.obs;continue}seen.set(k,o);o.dup=have.has(k);o.on=!o.dup;out.push(o)}
-  return out.length?{L:out}:{err:'Não encontrei itens nesse texto. Escreva um por linha ou separe por vírgula.'}}
-function listImport(){sheet('Importar lista',`<div class="card" style="margin-top:0;background:var(--bg)"><h3>Por foto ou print</h3><p class="sm mu">Copie o prompt, envie com a foto da lista ao ChatGPT ou ao Claude e cole a resposta abaixo.</p><div class="btns"><button class="btn pri" data-act="liP" data-ai="chatgpt">Prompt ChatGPT</button><button class="btn pri" data-act="liP" data-ai="claude">Prompt Claude</button></div></div>
+  return out.length?{L:out,warn}:{err:'Não encontrei itens nesse texto. Escreva um por linha ou separe por vírgula.'}}
+function listImport(){sheet('Importar lista',`<div class="card" style="margin-top:0;background:var(--bg)"><h3>Por foto ou print</h3><p class="sm mu">Copie o prompt, envie com a foto da lista ao ChatGPT ou ao Claude. A resposta vem num bloco só: toque no botão de copiar do bloco e cole abaixo.</p><div class="btns"><button class="btn pri" data-act="liP" data-ai="chatgpt">Prompt ChatGPT</button><button class="btn pri" data-act="liP" data-ai="claude">Prompt Claude</button></div></div>
   <div class="card" style="background:var(--bg)"><h3>Por texto do WhatsApp</h3><p class="sm mu" style="margin-bottom:0">Copie a mensagem e cole direto abaixo, sem passar pela IA. Se o texto for muito bagunçado, use o prompt.</p></div>
   <label class="f"><span>Cole aqui a resposta da IA ou o texto</span><textarea id="liT" style="font-family:inherit;font-size:16px" placeholder="Arroz&#10;2 leites&#10;Frango, carne e batata"></textarea></label><div id="liE"></div><button class="btn pri" data-act="liR" style="width:100%">Ler lista</button>`,root=>{root._act={
-    liP(d){copy(listPrompt(d.ai))},liR(){const r=readList($('#liT').value);if(r.err){$('#liE').innerHTML=`<div class="warn">${esc(r.err)}</div>`;return}listReview(r.L)}}})}
-function listReview(L){const n=()=>L.filter(o=>o.on&&o.name.trim()).length,lbl=()=>n()?`Pôr ${n()} ${n()>1?'itens':'item'} na lista`:'Nenhum item marcado';
+    liP(d){copy(listPrompt(d.ai))},liR(){const r=readList($('#liT').value);if(r.err){$('#liE').innerHTML=`<div class="warn">${esc(r.err)}</div>`;return}listReview(r.L,r.warn)}}})}
+function listReview(L,warn){const nd=L.filter(o=>o.dup).length;const n=()=>L.filter(o=>o.on&&o.name.trim()).length,lbl=()=>n()?`Pôr ${n()} ${n()>1?'itens':'item'} na lista`:'Nenhum item marcado';
   const cat=o=>{const c=itCat(o);return subName(c.s)||catName(c.c)};
-  sheet('Confira a lista',`<p class="sm mu" style="margin-top:0">${L.length} ${L.length>1?'itens lidos':'item lido'}. Corrija o que precisar e desmarque o que não quer.${L.some(o=>o.low)?' A borda rosa marca leitura duvidosa.':''}</p>${L.map((o,i)=>`<div class="row" style="gap:8px;margin-bottom:10px;align-items:flex-start${o.low?';border-left:3px solid var(--pk);padding-left:6px':''}"><input type="checkbox" data-li="${i}" data-f="on"${o.on?' checked':''} aria-label="Incluir ${esc(o.name)}" style="width:24px;height:24px;min-height:0;margin-top:10px;flex:none;accent-color:var(--gr)"><div class="grow"><input data-li="${i}" data-f="name" value="${esc(o.name)}" aria-label="Produto"><div class="xs mu" style="margin-top:2px">${o.dup?'<span style="color:#ffd36b">já está na lista</span> · ':''}<span data-lc="${i}">${esc(cat(o))}</span>${o.obs?' · '+esc(o.obs):''}</div></div><input data-li="${i}" data-f="qty" inputmode="numeric" value="${o.qty}" aria-label="Quantidade" style="width:60px;flex:none;text-align:center"></div>`).join('')}<button class="btn pri" data-act="lvOk" style="width:100%">${lbl()}</button>`,root=>{
+  sheet('Confira a lista',`${warn?`<div class="warn">${esc(warn)}</div>`:''}<p class="sm mu" style="margin-top:0">${L.length} ${L.length>1?'itens lidos':'item lido'}. Corrija o que precisar e desmarque o que não quer.${L.some(o=>o.low)?' A borda rosa marca leitura duvidosa.':''}${nd?` ${nd} já ${nd>1?'estavam na lista e vieram desmarcados':'estava na lista e veio desmarcado'}.`:''}</p>${L.map((o,i)=>`<div class="row" style="gap:8px;margin-bottom:10px;align-items:flex-start${o.low?';border-left:3px solid var(--pk);padding-left:6px':''}"><input type="checkbox" data-li="${i}" data-f="on"${o.on?' checked':''} aria-label="Incluir ${esc(o.name)}" style="width:24px;height:24px;min-height:0;margin-top:10px;flex:none;accent-color:var(--gr)"><div class="grow"><input data-li="${i}" data-f="name" value="${esc(o.name)}" aria-label="Produto"><div class="xs mu" style="margin-top:2px">${o.dup?'<span style="color:#ffd36b">já está na lista</span> · ':''}<span data-lc="${i}">${esc(cat(o))}</span>${o.obs?' · '+esc(o.obs):''}</div></div><input data-li="${i}" data-f="qty" inputmode="numeric" value="${o.qty}" aria-label="Quantidade" style="width:60px;flex:none;text-align:center"></div>`).join('')}<button class="btn pri" data-act="lvOk" style="width:100%">${lbl()}</button>`,root=>{
     root.oninput=e=>{const o=L[+e.target.dataset.li],f=e.target.dataset.f;if(!o)return;if(f==='on')o.on=e.target.checked;if(f==='name')o.name=e.target.value;if(f==='qty')o.qty=parseInt(e.target.value)||1;root.querySelector('[data-act=lvOk]').textContent=lbl()};
     root.onchange=e=>{const i=e.target.dataset.li;if(e.target.dataset.f==='name'){delete L[i].cat;delete L[i].sub;root.querySelector(`[data-lc="${i}"]`).textContent=cat(L[i])}};
     root._act={lvOk(){const ids=[],have=new Set(L.some(o=>o.dup&&o.on)?[]:shopL().filter(x=>!x.done).map(x=>x.k?pRes(x.k):pRes(pKey(x.name))));
