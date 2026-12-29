@@ -30,7 +30,7 @@ As telas de **Mais** saem da constante `GROUPS` no `index.html`, agrupadas por a
 - **App**: Enviar resumo; Ajustes.
 
 ## Abastecimentos
-- Em **Mais › Abastecimentos** (ou no botão +), lance o abastecimento pelo print do posto do mesmo jeito das notas e faturas (prompt + print no ChatGPT ou Claude, cola a resposta, sem custo) ou à mão. O app pede km, carro e se completou o tanque.
+- Em **Mais › Abastecimentos** (ou no botão Lançar (+)), lance o abastecimento pelo print do posto do mesmo jeito das notas e faturas (prompt + print no ChatGPT ou Claude, cola a resposta, sem custo) ou à mão. O app pede km, carro e se completou o tanque.
 - Consumo pelo método tanque cheio a tanque cheio: abastecimento parcial não fecha o ciclo, mas os litros dele entram no próximo tanque cheio.
 
 ## Compras gerais
